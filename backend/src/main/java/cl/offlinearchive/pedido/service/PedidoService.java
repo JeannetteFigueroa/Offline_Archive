@@ -189,7 +189,7 @@ public class PedidoService {
 
     @Transactional
     public PedidoResponse actualizarEstadoPedido(Long id, String nuevoEstadoCodigo) {
-        Pedido pedido = pedidoRepository.findById(id)
+        Pedido pedido = pedidoRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new BadRequestException("Pedido no encontrado con id: " + id));
 
         String codigoActual = pedido.getEstado().getCodigo();
@@ -202,18 +202,17 @@ public class PedidoService {
         EstadoPedido nuevoEstado = estadoPedidoRepository.findByCodigo(codigoNuevo)
                 .orElseThrow(() -> new BadRequestException("Estado de pedido no válido: " + codigoNuevo));
 
-        // Si el pedido se anula/cancela, devolvemos las unidades al stock del producto
-        if ("CANCELADO".equalsIgnoreCase(codigoNuevo) && !"CANCELADO".equalsIgnoreCase(codigoActual)) {
-            for (DetallePedido d : pedido.getDetalles()) {
-                if (d.getProducto() != null) {
-                    Producto prod = d.getProducto();
-                    int stockActual = prod.getStock() != null ? prod.getStock() : 0;
-                    prod.setStock(stockActual + d.getCantidad());
-                    productoRepository.save(prod);
-                }
-            }
+        boolean permitida = switch (codigoActual) {
+            case "PENDIENTE", "PAGADA" -> List.of("CONFIRMADO", "CANCELADO").contains(codigoNuevo);
+            case "CONFIRMADO" -> List.of("PREPARADO", "CANCELADO").contains(codigoNuevo);
+            case "PREPARADO" -> "CANCELADO".equals(codigoNuevo);
+            default -> false;
+        };
+        if (!permitida) {
+            throw new BadRequestException("El pedido no puede pasar de " + codigoActual + " a " + codigoNuevo + ".");
         }
 
+        // La reposición se registra mediante el trigger de cancelación.
         pedido.setEstado(nuevoEstado);
         return new PedidoResponse(pedidoRepository.save(pedido));
     }

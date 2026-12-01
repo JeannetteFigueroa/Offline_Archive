@@ -47,11 +47,11 @@ public class AdminDashboardService {
                 .filter(p -> p.getEstado() != null && "PENDIENTE".equalsIgnoreCase(p.getEstado().getCodigo()))
                 .count());
         response.setPedidosConfirmados(pedidos.stream()
-                .filter(p -> p.getEstado() != null && !"CANCELADO".equalsIgnoreCase(p.getEstado().getCodigo()))
+                .filter(p -> p.getEstado() != null && List.of("CONFIRMADO", "PREPARADO", "PAGADA").contains(p.getEstado().getCodigo()))
                 .count());
 
         long ingresos = pedidos.stream()
-                .filter(p -> p.getEstado() != null && !"CANCELADO".equalsIgnoreCase(p.getEstado().getCodigo()))
+                .filter(p -> p.getEstado() != null && List.of("CONFIRMADO", "PREPARADO", "PAGADA").contains(p.getEstado().getCodigo()))
                 .mapToLong(p -> p.getTotal() != null ? p.getTotal() : 0)
                 .sum();
         response.setTotalIngresos(ingresos);
@@ -59,7 +59,7 @@ public class AdminDashboardService {
         // Top 5 Productos más vendidos
         Map<String, Integer> conteoProductos = new HashMap<>();
         for (Pedido p : pedidos) {
-            if (p.getEstado() != null && !"CANCELADO".equalsIgnoreCase(p.getEstado().getCodigo())) {
+            if (p.getEstado() != null && List.of("CONFIRMADO", "PREPARADO", "PAGADA").contains(p.getEstado().getCodigo())) {
                 for (DetallePedido d : p.getDetalles()) {
                     conteoProductos.merge(d.getNombreProducto(), d.getCantidad(), Integer::sum);
                 }

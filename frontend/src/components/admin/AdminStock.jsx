@@ -7,10 +7,9 @@
  */
 
 import { useState } from "react";
-import { actualizarProducto } from "../../data/tienda";
 import adminService from "../../services/adminService";
 
-function AdminStock({ productos, setProductos, setMensaje, recargarProductos }) {
+function AdminStock({ productos, setMensaje, recargarProductos }) {
   const [stockId, setStockId] = useState("");
   const [cantidadStock, setCantidadStock] = useState("");
 
@@ -27,23 +26,15 @@ function AdminStock({ productos, setProductos, setMensaje, recargarProductos }) 
     const idBackend = prod?.backendId || (typeof prod?.id === "number" ? prod.id : Number(stockId));
 
     try {
-      if (idBackend && !isNaN(idBackend)) {
-        await adminService.ingresarStock(idBackend, cantidad);
-        if (typeof recargarProductos === "function") {
-          await recargarProductos();
-        }
+      if (!prod || !Number.isSafeInteger(idBackend) || idBackend <= 0) {
+        throw new Error("Selecciona un producto del inventario.");
       }
-    } catch {
-      // fallback si falla red
+      await adminService.ingresarStock(idBackend, cantidad);
+      await recargarProductos?.();
+    } catch (error) {
+      setMensaje(error.message || "No se pudo registrar el ingreso de stock.");
+      return;
     }
-
-    setProductos((actuales) =>
-      actualizarProducto(actuales, Number(stockId), {
-        stock:
-          (actuales.find((p) => String(p.id) === String(stockId))?.stock || 0) + cantidad
-      })
-    );
-
     setCantidadStock("");
     setMensaje("Ingreso de stock registrado con éxito.");
   };

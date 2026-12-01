@@ -12,12 +12,10 @@
  */
 
 import { useState } from "react";
-import { crearCategoria, eliminarCategoria } from "../../data/tienda";
 import adminService from "../../services/adminService";
 
 function AdminCategorias({
   categorias,
-  setCategorias,
   productos,
   productoTieneOferta,
   setMensaje,
@@ -44,44 +42,26 @@ function AdminCategorias({
       return;
     }
 
-    const actualizadas = crearCategoria(categorias, {
-      id: slug,
-      label: nuevaCatNombre.trim()
-    });
-    setCategorias(actualizadas);
-    setNuevaCatNombre("");
-    setNuevaCatSlug("");
-    setMensaje(`Categoría "${nuevaCatNombre.trim()}" creada correctamente.`);
-
+    const nombre = nuevaCatNombre.trim();
     try {
-      await adminService.crearCategoria({
-        nombre: nuevaCatNombre.trim(),
-        slug: slug
-      });
-      if (typeof recargarCategorias === "function") {
-        await recargarCategorias();
-      }
-    } catch {
-      // Si la API falla, ya se reflejó localmente
+      await adminService.crearCategoria({ nombre, slug });
+      await recargarCategorias?.();
+      setNuevaCatNombre("");
+      setNuevaCatSlug("");
+      setMensaje('Categoría "' + nombre + '" creada correctamente.');
+    } catch (error) {
+      setMensaje(error.message || "No se pudo crear la categoría.");
     }
   };
 
   const handleEliminarCategoria = async (categoria) => {
     try {
-      if (categoria.backendId || typeof categoria.id === "number") {
-        await adminService.eliminarCategoria(categoria.backendId || categoria.id);
-      }
-      if (typeof recargarCategorias === "function") {
-        await recargarCategorias();
-      } else {
-        const actualizadas = eliminarCategoria(categorias, categoria.id);
-        setCategorias(actualizadas);
-      }
-    } catch {
-      const actualizadas = eliminarCategoria(categorias, categoria.id);
-      setCategorias(actualizadas);
+      await adminService.eliminarCategoria(categoria.backendId);
+      await recargarCategorias?.();
+      setMensaje('Categoría "' + (categoria.label || categoria.nombre) + '" eliminada.');
+    } catch (error) {
+      setMensaje(error.message || "No se pudo eliminar la categoría.");
     }
-    setMensaje(`Categoría "${categoria.label || categoria.nombre}" eliminada.`);
   };
 
   return (

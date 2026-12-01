@@ -12,6 +12,10 @@ import java.util.Optional;
 @Repository
 public interface PedidoRepository extends JpaRepository<Pedido, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Pedido p WHERE p.id = :id")
+    Optional<Pedido> buscarParaActualizar(@Param("id") Long id);
+
     @Query("SELECT p FROM Pedido p " +
            "JOIN FETCH p.estado " +
            "JOIN FETCH p.tipoEntrega " +

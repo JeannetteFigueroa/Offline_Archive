@@ -14,6 +14,7 @@
  */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import adminService from "../services/adminService";
 import { MemoryRouter } from "react-router-dom";
 import Admin from "../pages/Admin.jsx";
 import { vi } from 'vitest'
@@ -45,6 +46,22 @@ const productosPrueba = [
     oculto: true
   }
 ];
+
+vi.mock("../services/adminService", () => ({
+  default: {
+    getAllProductosAdmin: vi.fn().mockResolvedValue(null),
+    getDashboard: vi.fn().mockResolvedValue(null),
+    getPedidosAdmin: vi.fn().mockResolvedValue([]),
+    getCategorias: vi.fn().mockResolvedValue([
+      { id: 1, slug: "tops", nombre: "Tops", esSistema: true },
+      { id: 2, slug: "bottoms", nombre: "Bottoms", esSistema: true },
+      { id: 3, slug: "accesorios", nombre: "Accesorios", esSistema: true },
+      { id: 4, slug: "outerwear", nombre: "Outerwear", esSistema: true }
+    ]),
+    crearCategoria: vi.fn().mockResolvedValue({ id: 5 }),
+    actualizarProducto: vi.fn().mockResolvedValue({})
+  }
+}));
 
 afterEach(() => {
   cleanup();
@@ -134,16 +151,16 @@ describe("Panel de Administración — Props", () => {
     expect(botonesMostrar.length).toBeGreaterThan(0);
   });
 
-  it("muestra las categorías iniciales en la tabla de la sección Categorías", () => {
+  it("muestra las categorías iniciales en la tabla de la sección Categorías", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/categorias"]}>
         <Admin productos={productosPrueba} setProductos={() => {}} />
       </MemoryRouter>
     );
 
-    expect(screen.getByText("Tops")).toBeTruthy();
-    expect(screen.getByText("Bottoms")).toBeTruthy();
-    expect(screen.getByText("Accesorios")).toBeTruthy();
+    expect(await screen.findByText("Tops")).toBeTruthy();
+    expect(await screen.findByText("Bottoms")).toBeTruthy();
+    expect(await screen.findByText("Accesorios")).toBeTruthy();
     expect(screen.getByText("Outerwear")).toBeTruthy();
   });
 });
@@ -173,7 +190,7 @@ describe("Panel de Administración — Estado y Eventos", () => {
     expect(screen.getByPlaceholderText("Ej: 15")).toBeTruthy();
   });
 
-  it("permite crear una nueva categoría y mostrar mensaje de confirmación", () => {
+  it("permite crear una nueva categoría y mostrar mensaje de confirmación", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/categorias"]}>
         <Admin productos={productosPrueba} setProductos={() => {}} />
@@ -186,10 +203,10 @@ describe("Panel de Administración — Estado y Eventos", () => {
     const botonCrear = screen.getByRole("button", { name: /\+ Crear categoría/i });
     fireEvent.click(botonCrear);
 
-    expect(screen.getByText(/Categoría "Joyería" creada correctamente/i)).toBeTruthy();
+    expect(await screen.findByText(/Categoría "Joyería" creada correctamente/i)).toBeTruthy();
   });
 
-  it("llama a setProductos al alternar visibilidad de un producto", () => {
+  it("solicita al backend alternar la visibilidad de un producto", async () => {
     const setProductosMock = vi.fn();
 
     render(
@@ -201,7 +218,8 @@ describe("Panel de Administración — Estado y Eventos", () => {
     const botonesOcultar = screen.getAllByRole("button", { name: /Ocultar/i });
     fireEvent.click(botonesOcultar[0]);
 
-    expect(setProductosMock).toHaveBeenCalled();
+    expect(adminService.actualizarProducto).toHaveBeenCalledWith(1, expect.objectContaining({ visible: false }));
+    expect(await screen.findByText(/ha sido ocultado/i)).toBeTruthy();
   });
 });
 
@@ -252,14 +270,14 @@ describe("Panel de Administración — Renderizado Condicional", () => {
     expect(screen.queryByText(/La categoría .* ya existe/i)).toBeNull();
   });
 
-  it("muestra el badge 'Categoría del sistema' para las 4 categorías base (no eliminables)", () => {
+  it("muestra el badge 'Categoría del sistema' para las 4 categorías base (no eliminables)", async () => {
     render(
       <MemoryRouter initialEntries={["/admin/categorias"]}>
         <Admin productos={productosPrueba} setProductos={() => {}} />
       </MemoryRouter>
     );
 
-    const badges = screen.getAllByText("Categoría del sistema");
+    const badges = await screen.findAllByText("Categoría del sistema");
     // Las 4 categorías base (tops, bottoms, accesorios, outerwear) no son eliminables
     expect(badges.length).toBe(4);
   });
