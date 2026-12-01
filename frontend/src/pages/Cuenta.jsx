@@ -24,7 +24,10 @@ import "../styles/account.css";
 function Cuenta() {
   const navigate = useNavigate();
   const session = getStoredSession();
-  const account = getAccount();
+  const cuentaLocal = getAccount();
+  const [errorPerfil, setErrorPerfil] = useState("");
+  const [perfil, setPerfil] = useState(null);
+  const account = perfil || cuentaLocal;
 
   // Estados para el historial de compras.
   const [ordenesUsuario, setOrdenesUsuario] = useState([]);
@@ -67,7 +70,21 @@ function Cuenta() {
       }
     };
 
+    let cancelado = false;
+    authService.getPerfil().then((datos) => {
+      if (!cancelado) setPerfil({
+        name: datos.nombre,
+        email: datos.correo,
+        birthDate: datos.fechaNacimiento,
+        region: datos.region,
+        commune: datos.comuna,
+        address: datos.direccion
+      });
+    }).catch(() => {
+      if (!cancelado) setErrorPerfil("No se pudo actualizar la información del perfil.");
+    });
     cargarPedidos();
+    return () => { cancelado = true; };
   }, [isAuthorized, session?.email, session?.role]);
 
   // Evita mostrar la cuenta a usuarios no autorizados.
@@ -116,6 +133,7 @@ function Cuenta() {
           </button>
         </header>
 
+        {errorPerfil && <p role="alert">{errorPerfil}</p>}
         {/* DATOS DEL USUARIO */}
         <section className="account-card">
           <div className="account-card-header">

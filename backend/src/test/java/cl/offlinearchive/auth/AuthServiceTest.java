@@ -43,7 +43,10 @@ class AuthServiceTest {
                 900000,
                 604800000
         );
-        authService = new AuthService(usuarioRepository, passwordEncoder, jwtService, false);
+        authService = new AuthService(usuarioRepository, passwordEncoder, jwtService, new org.springframework.jdbc.core.JdbcTemplate() {
+            @Override
+            public void query(String sql, org.springframework.jdbc.core.RowCallbackHandler handler, Object... args) {}
+        }, false);
     }
 
     @Test

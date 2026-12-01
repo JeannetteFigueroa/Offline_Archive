@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
+import { api } from "../services/api";
 import Contacto from "../pages/Contacto.jsx";
 
+vi.mock("../services/api", () => ({ api: { post: vi.fn() } }));
+
 afterEach(() => {
+  vi.resetAllMocks();
   cleanup();
 });
 
@@ -57,7 +62,8 @@ describe("Página Contacto (Pruebas de Estado, Eventos y Renderizado Condicional
     ).toBeTruthy();
   });
 
-  it("renderizado condicional: rechaza correos con dominios no permitidos y valida correctamente correos válidos", () => {
+  it("renderizado condicional: rechaza correos con dominios no permitidos y valida correctamente correos válidos", async () => {
+    api.post.mockResolvedValue({ id: 1 });
     render(
       <MemoryRouter>
         <Contacto />
@@ -86,7 +92,7 @@ describe("Página Contacto (Pruebas de Estado, Eventos y Renderizado Condicional
     fireEvent.click(botonEnviar);
 
     // Debe mostrar condicionalmente el mensaje de éxito
-    expect(screen.getByText("MENSAJE VALIDADO CORRECTAMENTE.")).toBeTruthy();
+    expect(await screen.findByText("MENSAJE ENVIADO CORRECTAMENTE.")).toBeTruthy();
     expect(screen.queryByText("Solo se permiten correos @duoc.cl, @profesor.duoc.cl y @gmail.com")).toBeNull();
   });
 });

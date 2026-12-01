@@ -42,6 +42,9 @@ export const authService = {
         email: usuario.correo,
         phone: usuario.telefono,
         birthDate: usuario.fechaNacimiento,
+        region: usuario.region,
+        commune: usuario.comuna,
+        address: usuario.direccion,
         role: isRoleAdmin ? "admin" : "customer"
       };
 
@@ -75,7 +78,10 @@ export const authService = {
       telefono: userData.phone || userData.telefono,
       password: userData.password,
       fechaNacimiento: userData.birthDate || userData.fechaNacimiento || null,
-      terminosAceptados: userData.terms === true
+      terminosAceptados: userData.terms === true,
+      region: userData.region,
+      comuna: userData.commune,
+      direccion: userData.address
     };
 
     const data = await api.post("/auth/registro", payload);
@@ -99,6 +105,9 @@ export const authService = {
         email: usuario.correo,
         phone: usuario.telefono,
         birthDate: usuario.fechaNacimiento,
+        region: usuario.region,
+        commune: usuario.comuna,
+        address: usuario.direccion,
         role: "customer"
       };
 

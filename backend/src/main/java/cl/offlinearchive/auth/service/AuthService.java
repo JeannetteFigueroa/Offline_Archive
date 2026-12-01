@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,17 +41,20 @@ public class AuthService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final JdbcTemplate jdbc;
     private final boolean isSecureCookie;
 
     public AuthService(
             UsuarioRepository usuarioRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
+            JdbcTemplate jdbc,
             @Value("${app.jwt.cookie-secure:false}") boolean isSecureCookie
     ) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.jdbc = jdbc;
         this.isSecureCookie = isSecureCookie;
     }
 
@@ -115,7 +119,24 @@ public class AuthService {
         usuario.setActivo(true);
         usuario.setTerminosAceptadosAt(OffsetDateTime.now());
 
-        Usuario guardado = usuarioRepository.save(usuario);
+        Usuario guardado = usuarioRepository.saveAndFlush(usuario);
+
+        if (request.getDireccion() != null || request.getComuna() != null || request.getRegion() != null) {
+            if (request.getDireccion() == null || request.getDireccion().isBlank()
+                    || request.getDireccion().trim().length() > 300
+                    || request.getComuna() == null || request.getRegion() == null) {
+                throw new BadRequestException("Indica una región, comuna y dirección válidas.");
+            }
+            int insertadas = jdbc.update("""
+                    INSERT INTO direccion (usuario_id, comuna_id, direccion, es_principal)
+                    SELECT ?, c.id, ?, true FROM comuna c JOIN region r ON r.id = c.region_id
+                    WHERE lower(c.nombre) = lower(?) AND lower(r.nombre) = lower(?)
+                    """, guardado.getId(), request.getDireccion().trim(), request.getComuna().trim(),
+                    request.getRegion().trim());
+            if (insertadas != 1) {
+                throw new BadRequestException("La comuna indicada no pertenece a la región seleccionada.");
+            }
+        }
 
         return emitTokensAndBuildResponse(guardado, response);
     }
@@ -157,7 +178,7 @@ public class AuthService {
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correo)
                 .orElseThrow(() -> new BadRequestException("Usuario no encontrado."));
 
-        return new UsuarioResponse(usuario);
+        return datosPerfil(usuario);
     }
 
     @Transactional
@@ -175,6 +196,21 @@ public class AuthService {
 
         usuario.setPasswordHash(passwordEncoder.encode(request.getNuevaPassword()));
         usuarioRepository.save(usuario);
+    }
+
+    private UsuarioResponse datosPerfil(Usuario usuario) {
+        UsuarioResponse perfil = new UsuarioResponse(usuario);
+        jdbc.query("""
+                SELECT r.nombre AS region, c.nombre AS comuna, d.direccion
+                FROM direccion d JOIN comuna c ON d.comuna_id = c.id
+                JOIN region r ON c.region_id = r.id
+                WHERE d.usuario_id = ? AND d.es_principal
+                """, rs -> {
+            perfil.setRegion(rs.getString("region"));
+            perfil.setComuna(rs.getString("comuna"));
+            perfil.setDireccion(rs.getString("direccion"));
+        }, usuario.getId());
+        return perfil;
     }
 
     private AuthResponse emitTokensAndBuildResponse(Usuario usuario, HttpServletResponse response) {
@@ -199,7 +235,7 @@ public class AuthService {
 
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
-        return new AuthResponse(accessToken, new UsuarioResponse(usuario));
+        return new AuthResponse(accessToken, datosPerfil(usuario));
     }
 
     private String extractRefreshTokenFromCookies(HttpServletRequest request) {

@@ -249,7 +249,10 @@ function Registro() {
         phone: formData.phone.replace(/\s/g, ""),
         password: formData.password,
         birthDate: formData.birthDate || null,
-        terms: formData.terms
+        terms: formData.terms,
+        region: formData.region,
+        commune: formData.commune,
+        address: formData.address.trim()
       });
 
       setFormMessage({

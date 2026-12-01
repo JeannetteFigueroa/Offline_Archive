@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isAllowedEmail } from "../utils/auth";
 import { api } from "../services/api";
 import PrimaryButton from "../components/PrimaryButton";
@@ -15,6 +15,8 @@ function Contacto() {
     message: ""
   });
 
+  const envioEnCurso = useRef(false);
+  const [enviando, setEnviando] = useState(false);
   const [errors, setErrors] = useState({});
   const [formStatus, setFormStatus] = useState({ text: "", type: "" });
 
@@ -73,8 +75,9 @@ function Contacto() {
     return newErrors;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (envioEnCurso.current) return;
 
     setFormStatus({ text: "", type: "" });
 
@@ -91,27 +94,26 @@ function Contacto() {
 
     setErrors({});
 
-    // Envío en segundo plano al backend Spring Boot
-    api.post("/contacto", {
-      nombre: formData.name.trim(),
-      correo: formData.email.trim().toLowerCase(),
-      asunto: formData.subject.trim(),
-      mensaje: formData.message.trim()
-    }).catch(() => {
-      // Si el servidor no responde, no bloquea el feedback visual
-    });
-
-    setFormStatus({
-      text: "MENSAJE VALIDADO CORRECTAMENTE.",
-      type: "success"
-    });
-
-    setFormData({
-      name: "",
-      email: "",
-      subject: "",
-      message: ""
-    });
+    envioEnCurso.current = true;
+    setEnviando(true);
+    try {
+      await api.post("/contacto", {
+        nombre: formData.name.trim(),
+        correo: formData.email.trim().toLowerCase(),
+        asunto: formData.subject.trim(),
+        mensaje: formData.message.trim()
+      });
+      setFormStatus({ text: "MENSAJE ENVIADO CORRECTAMENTE.", type: "success" });
+      setFormData({ name: "", email: "", subject: "", message: "" });
+    } catch (error) {
+      setFormStatus({
+        text: error.status ? error.message : "No se pudo enviar el mensaje. Intenta nuevamente.",
+        type: "error"
+      });
+    } finally {
+      envioEnCurso.current = false;
+      setEnviando(false);
+    }
   };
 
   return (
@@ -286,7 +288,7 @@ function Contacto() {
 
                 {/* BOTÓN */}
                 <div className="field field-full">
-                  <PrimaryButton>
+                  <PrimaryButton disabled={enviando}>
                     ENVIAR MENSAJE
                   </PrimaryButton>
 
