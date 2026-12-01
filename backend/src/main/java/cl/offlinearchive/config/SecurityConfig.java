@@ -40,6 +40,8 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
+                .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, failure) ->
+                        response.sendError(401)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // 1. Documentación Swagger / OpenAPI
@@ -58,14 +60,16 @@ public class SecurityConfig {
                                 "/v1/auth/logout"
                         ).permitAll()
 
-                        // 3. Catálogo, ubicaciones y consulta de pedidos públicos en modo lectura (GET)
+                        // Rutas administrativas antes de las reglas públicas del catálogo
+                        .requestMatchers("/v1/admin/**", "/v1/productos/admin/**", "/v1/pedidos/admin/**", "/v1/contacto/admin/**").hasRole("ADMIN")
+
+                        // 3. Catálogo, ubicaciones y opciones de compra públicas (GET)
                         .requestMatchers(HttpMethod.GET, 
                                 "/v1/productos/**", 
                                 "/v1/categorias/**", 
                                 "/v1/ubicaciones/**", 
                                 "/v1/pedidos/tipos-entrega", 
-                                "/v1/pedidos/metodos-pago", 
-                                "/v1/pedidos/{numeroPedido:[A-Z0-9_-]+}"
+                                "/v1/pedidos/metodos-pago"
                         ).permitAll()
 
                         // 4. Procesamiento de pedidos y formulario de contacto (Público)
@@ -78,9 +82,6 @@ public class SecurityConfig {
 
                         // 6. Perfil, cambio de contraseña y mis pedidos requieren autenticación
                         .requestMatchers("/v1/auth/perfil", "/v1/auth/cambiar-password", "/v1/pedidos/mis-pedidos").authenticated()
-
-                        // 7. Rutas administrativas
-                        .requestMatchers("/v1/admin/**", "/v1/pedidos/admin/**", "/v1/contacto/admin/**").hasRole("ADMIN")
 
                         // 8. Cualquier otra petición requiere autenticación
                         .anyRequest().authenticated()

@@ -3,11 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import authService from "../services/authService";
 
 import {
-  hashPassword,
   isAllowedEmail,
-  REGION_DATA,
-  ACCOUNT_KEY,
-  SESSION_KEY
+  REGION_DATA
 } from "../utils/auth";
 
 import AuthVisual from "../components/AuthVisual";
@@ -251,7 +248,8 @@ function Registro() {
         email: normalizedEmail,
         phone: formData.phone.replace(/\s/g, ""),
         password: formData.password,
-        birthDate: formData.birthDate || null
+        birthDate: formData.birthDate || null,
+        terms: formData.terms
       });
 
       setFormMessage({
@@ -275,97 +273,11 @@ function Registro() {
         setFormMessage({ text: err.message, type: "error" });
         return;
       }
-      // Si el backend no está disponible (modo offline o tests locales), continúa al fallback
-    }
-
-    const existingAccount =
-      JSON.parse(
-        localStorage.getItem(
-          ACCOUNT_KEY
-        ) || "null"
-      );
-
-    if (
-      existingAccount?.email ===
-      normalizedEmail
-    ) {
       setFormMessage({
-        text:
-          "Ya existe una cuenta con ese correo.",
+        text: err.status ? err.message : "No se pudo conectar con el servidor.",
         type: "error"
       });
-
-      return;
     }
-
-    const passwordHash =
-      await hashPassword(
-        formData.password
-      );
-
-    // Datos de la cuenta que se guardarán.
-    const account = {
-      name:
-        formData.name.trim(),
-
-      lastName:
-        formData.lastName.trim(),
-
-      email:
-        normalizedEmail,
-
-      // Se guarda el teléfono para utilizarlo
-      // posteriormente en Checkout.
-      phone:
-        formData.phone
-          .replace(/\s/g, ""),
-
-      passwordHash,
-
-      birthDate:
-        formData.birthDate || "",
-
-      region:
-        formData.region,
-
-      commune:
-        formData.commune,
-
-      address:
-        formData.address.trim(),
-
-      createdAt:
-        new Date().toISOString()
-    };
-
-    // Guarda la cuenta.
-    localStorage.setItem(
-      ACCOUNT_KEY,
-      JSON.stringify(account)
-    );
-
-    // Inicia sesión después del registro.
-    sessionStorage.setItem(
-      SESSION_KEY,
-
-      JSON.stringify({
-        email:
-          account.email,
-
-        loggedAt:
-          new Date().toISOString()
-      })
-    );
-
-    setFormMessage({
-      text:
-        "Cuenta creada correctamente. Volviendo al archivo...",
-      type: "success"
-    });
-
-    setTimeout(() => {
-      navigate("/");
-    }, 700);
   };
 
   return (

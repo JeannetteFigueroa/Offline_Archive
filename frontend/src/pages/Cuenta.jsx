@@ -12,11 +12,11 @@ import { useNavigate } from "react-router-dom";
 import {
   getStoredSession,
   getAccount,
-  clearSession,
   formatBirthDate
 } from "../utils/auth";
 
 import AccountFooter from "../components/AccountFooter";
+import authService from "../services/authService";
 import pedidoService from "../services/pedidoService";
 
 import "../styles/account.css";
@@ -76,8 +76,8 @@ function Cuenta() {
   }
 
   // Cierre de sesión.
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    await authService.logout();
     navigate("/");
   };
 

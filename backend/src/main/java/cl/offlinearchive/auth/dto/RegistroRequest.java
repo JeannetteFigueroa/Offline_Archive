@@ -40,7 +40,7 @@ public class RegistroRequest {
     private LocalDate fechaNacimiento;
 
     @Schema(description = "Aceptación de términos y condiciones", example = "true")
-    private Boolean terminosAceptados = true;
+    private Boolean terminosAceptados;
 
     public RegistroRequest() {}
 

@@ -100,6 +100,10 @@ public class AuthService {
             throw new ConflictException("El correo ya se encuentra registrado.");
         }
 
+        if (!Boolean.TRUE.equals(request.getTerminosAceptados())) {
+            throw new BadRequestException("Debes aceptar los términos y condiciones.");
+        }
+
         Usuario usuario = new Usuario();
         usuario.setNombre(request.getNombre().trim());
         usuario.setApellidos(request.getApellidos().trim());
@@ -109,7 +113,7 @@ public class AuthService {
         usuario.setFechaNacimiento(request.getFechaNacimiento());
         usuario.setRol("CLIENTE"); // Seguridad: nunca permitir registro directo como ADMIN
         usuario.setActivo(true);
-        usuario.setTerminosAceptadosAt(Boolean.TRUE.equals(request.getTerminosAceptados()) ? OffsetDateTime.now() : null);
+        usuario.setTerminosAceptadosAt(OffsetDateTime.now());
 
         Usuario guardado = usuarioRepository.save(usuario);
 

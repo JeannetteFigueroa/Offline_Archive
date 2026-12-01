@@ -94,7 +94,7 @@ export async function apiRequest(endpoint, options = {}, isRetry = false) {
     const response = await fetch(url, config);
 
     // Caso: No autorizado (Access Token expirado o inválido)
-    if (response.status === 401 && !isRetry && !endpoint.includes("/auth/login") && !endpoint.includes("/auth/refresh")) {
+    if (response.status === 401 && !isRetry && !["/auth/login", "/auth/registro", "/auth/refresh", "/auth/logout"].includes(endpoint)) {
       if (isRefreshing) {
         // Encolar peticiones paralelas mientras se renueva
         return new Promise((resolve, reject) => {

@@ -75,7 +75,7 @@ export const authService = {
       telefono: userData.phone || userData.telefono,
       password: userData.password,
       fechaNacimiento: userData.birthDate || userData.fechaNacimiento || null,
-      terminosAceptados: true
+      terminosAceptados: userData.terms === true
     };
 
     const data = await api.post("/auth/registro", payload);

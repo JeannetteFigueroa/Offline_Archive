@@ -171,8 +171,10 @@ public class PedidoService {
     }
 
     @Transactional(readOnly = true)
-    public PedidoResponse obtenerPorNumero(String numeroPedido) {
+    public PedidoResponse obtenerPorNumero(String numeroPedido, String correoUsuario, boolean administrador) {
         Pedido p = pedidoRepository.findByNumeroPedido(numeroPedido)
+                .filter(pedido -> administrador || (pedido.getUsuario() != null
+                        && pedido.getUsuario().getCorreo().equalsIgnoreCase(correoUsuario)))
                 .orElseThrow(() -> new BadRequestException("Pedido no encontrado con número: " + numeroPedido));
         return new PedidoResponse(p);
     }

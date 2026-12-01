@@ -33,7 +33,7 @@ import {
   leerCategorias,
   CATEGORIAS_INICIALES
 } from "../data/tienda";
-import { clearSession } from "../utils/auth";
+import authService from "../services/authService";
 import adminService from "../services/adminService";
 import "../styles/admin.css";
 
@@ -189,8 +189,8 @@ function Admin({ productos, setProductos }) {
    * Cierra la sesión activa del administrador (limpia tokens de storage)
    * y redirige al inicio de sesión.
    */
-  const cerrarSesionAdmin = () => {
-    clearSession();
+  const cerrarSesionAdmin = async () => {
+    await authService.logout();
     navigate("/login");
   };
 

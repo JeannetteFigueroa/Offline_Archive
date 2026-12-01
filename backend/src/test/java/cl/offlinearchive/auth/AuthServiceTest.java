@@ -119,6 +119,20 @@ class AuthServiceTest {
         assertThrows(BadRequestException.class, () -> authService.registro(request, response));
     }
 
+    @Test
+    void rechazaRegistroSinAceptarTerminos() {
+        RegistroRequest request = new RegistroRequest();
+        request.setNombre("Carlos");
+        request.setApellidos("Perez");
+        request.setCorreo("carlos@duoc.cl");
+        request.setTelefono("912345678");
+        request.setPassword("Password123");
+
+        assertThrows(BadRequestException.class,
+                () -> authService.registro(request, new MockHttpServletResponse()));
+        assertEquals(0, usuarioRepository.count());
+    }
+
     // Stub en memoria para pruebas ultrarrápidas y deterministas
     static class FakeUsuarioRepository implements UsuarioRepository {
         private final Map<String, Usuario> usuarios = new HashMap<>();
