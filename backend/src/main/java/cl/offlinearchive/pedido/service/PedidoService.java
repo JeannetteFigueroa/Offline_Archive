@@ -16,7 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -59,7 +60,9 @@ public class PedidoService {
         // 1. Resolver usuario (opcional si compra como invitado o autenticado)
         Usuario usuario = null;
         if (correoUsuarioAutenticado != null && !correoUsuarioAutenticado.isBlank()) {
-            usuario = usuarioRepository.findByCorreoIgnoreCase(correoUsuarioAutenticado).orElse(null);
+            usuario = usuarioRepository.findByCorreoIgnoreCase(correoUsuarioAutenticado)
+                    .filter(u -> Boolean.TRUE.equals(u.getActivo()))
+                    .orElseThrow(() -> new org.springframework.security.authentication.BadCredentialsException("Debes iniciar sesión nuevamente."));
         }
 
         // 2. Resolver Estado inicial (PENDIENTE o CONFIRMADO)
@@ -70,6 +73,7 @@ public class PedidoService {
         // 3. Resolver Tipo de Entrega
         String tipoCodigo = request.getTipoEntregaCodigo().trim().toUpperCase();
         TipoEntrega tipoEntrega = tipoEntregaRepository.findByCodigo(tipoCodigo)
+                .filter(TipoEntrega::isActivo)
                 .orElseThrow(() -> new BadRequestException("Tipo de entrega no válido: " + request.getTipoEntregaCodigo()));
 
         // 4. Resolver Comuna
@@ -77,7 +81,7 @@ public class PedidoService {
         if (request.getComunaId() != null) {
             comuna = comunaRepository.findById(request.getComunaId()).orElse(null);
         }
-        if (comuna == null && request.getComunaNombre() != null && !request.getComunaNombre().isBlank()) {
+        if (request.getComunaId() == null && request.getComunaNombre() != null && !request.getComunaNombre().isBlank()) {
             List<Comuna> comunas = comunaRepository.findAllByOrderByNombreAsc();
             comuna = comunas.stream()
                     .filter(c -> c.getNombre().equalsIgnoreCase(request.getComunaNombre().trim()))
@@ -85,9 +89,7 @@ public class PedidoService {
                     .orElse(null);
         }
         if (comuna == null) {
-            // Comuna por defecto (Santiago)
-            comuna = comunaRepository.findAll().stream().findFirst()
-                    .orElseThrow(() -> new BadRequestException("No hay comunas registradas en la base de datos."));
+            throw new BadRequestException("Selecciona una comuna válida.");
         }
 
         // 5. Validar productos, calcular montos y verificar stock
@@ -103,12 +105,18 @@ public class PedidoService {
         pedido.setDireccionEntrega(request.getDireccionEntrega().trim());
         pedido.setCostoEnvio(tipoEntrega.getCosto());
 
+        Map<Long, Integer> cantidades = new HashMap<>();
         for (ItemPedidoRequest item : request.getItems()) {
+            if (item == null || item.getCantidad() == null || item.getCantidad() <= 0 || item.getProductoId() == null) {
+                throw new BadRequestException("El producto y la cantidad deben ser válidos.");
+            }
+            int cantidadAcumulada = cantidades.merge(item.getProductoId(), item.getCantidad(), Math::addExact);
             Producto prod = productoRepository.findById(item.getProductoId())
+                    .filter(Producto::isVisible)
                     .orElseThrow(() -> new BadRequestException("Producto no encontrado con ID: " + item.getProductoId()));
 
             // Regla de negocio: Validación estricta de stock
-            if (prod.getStock() < item.getCantidad()) {
+            if (prod.getStock() < cantidadAcumulada) {
                 throw new BadRequestException("Stock insuficiente para el producto: " + prod.getNombre() + 
                         ". Disponible: " + prod.getStock() + " unidad(es).");
             }
@@ -140,8 +148,8 @@ public class PedidoService {
         // 6. Registrar pago
         String metodoCodigo = request.getMetodoPagoCodigo().trim().toUpperCase();
         MetodoPago metodoPago = metodoPagoRepository.findByCodigo(metodoCodigo)
-                .orElseGet(() -> metodoPagoRepository.findAll().stream().findFirst()
-                        .orElseThrow(() -> new BadRequestException("Método de pago no disponible.")));
+                .filter(MetodoPago::isActivo)
+                .orElseThrow(() -> new BadRequestException("Método de pago no disponible."));
 
         Pago pago = new Pago();
         pago.setPedido(pedidoGuardado);

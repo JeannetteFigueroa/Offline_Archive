@@ -15,6 +15,17 @@ export const pedidoService = {
    * @returns {Promise<any>}
    */
   async crearPedido(orden) {
+    const items = (orden.carrito || []).map((item) => ({
+      productoId: Number(item.id),
+      cantidad: Number(item.cantidad ?? 1)
+    }));
+    if (items.some(({ productoId, cantidad }) =>
+      !Number.isSafeInteger(productoId) || productoId <= 0 ||
+      !Number.isSafeInteger(cantidad) || cantidad <= 0
+    )) {
+      throw new Error("El carrito contiene productos inválidos. Vuelve a agregarlos desde el catálogo.");
+    }
+
     const payload = {
       clienteNombre: orden.nombre,
       clienteCorreo: orden.correo,
@@ -24,11 +35,8 @@ export const pedidoService = {
         ? `Retiro en Tienda: ${orden.tiendaRetiro || "Sucursal Central"}`
         : orden.direccion,
       tipoEntregaCodigo: orden.tipoEntrega === "retiro" ? "RETIRO" : "DOMICILIO",
-      metodoPagoCodigo: (orden.metodoPago || "DEBITO").toUpperCase(),
-      items: (orden.carrito || []).map((item) => ({
-        productoId: Number(item.id),
-        cantidad: Number(item.cantidad || 1)
-      }))
+      metodoPagoCodigo: String(orden.metodoPago || "").normalize("NFD").replace(/\p{M}/gu, "").toUpperCase(),
+      items
     };
 
     return await api.post("/pedidos", payload);
