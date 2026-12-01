@@ -30,6 +30,10 @@ public class CrearPedidoRequest {
 
     @Schema(description = "Nombre de la comuna (si no se envía comunaId)", example = "Santiago")
     private String comunaNombre;
+    private String regionNombre;
+
+    public String getRegionNombre() { return regionNombre; }
+    public void setRegionNombre(String regionNombre) { this.regionNombre = regionNombre; }
 
     @NotBlank(message = "La dirección de entrega es obligatoria.")
     @Schema(description = "Dirección física o sucursal de retiro", example = "Av. Providencia 2124", requiredMode = Schema.RequiredMode.REQUIRED)

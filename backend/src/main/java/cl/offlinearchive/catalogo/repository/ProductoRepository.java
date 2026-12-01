@@ -11,6 +11,10 @@ import java.util.Optional;
 
 @Repository
 public interface ProductoRepository extends JpaRepository<Producto, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Producto p WHERE p.id = :id")
+    Optional<Producto> buscarParaActualizar(@Param("id") Long id);
+
     Optional<Producto> findByCodigo(String codigo);
     boolean existsByCodigo(String codigo);
 

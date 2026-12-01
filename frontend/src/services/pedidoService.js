@@ -4,7 +4,9 @@
  * Servicio frontend para comunicarse con el endpoint de Checkout y Pedidos de Spring Boot.
  */
 
-import { api } from "./api";
+import { api, getAccessToken } from "./api";
+import authService from "./authService";
+import { getStoredSession } from "../utils/auth";
 
 export const pedidoService = {
   /**
@@ -31,6 +33,7 @@ export const pedidoService = {
       clienteCorreo: orden.correo,
       clienteTelefono: orden.telefono.replace(/\s/g, ""),
       comunaNombre: orden.comuna,
+      regionNombre: orden.region,
       direccionEntrega: orden.tipoEntrega === "retiro"
         ? `Retiro en Tienda: ${orden.tiendaRetiro || "Sucursal Central"}`
         : orden.direccion,
@@ -38,6 +41,10 @@ export const pedidoService = {
       metodoPagoCodigo: String(orden.metodoPago || "").normalize("NFD").replace(/\p{M}/gu, "").toUpperCase(),
       items
     };
+
+    if (getStoredSession() && !getAccessToken() && !await authService.renovarSesion()) {
+      throw new Error("Tu sesión expiró. Inicia sesión nuevamente para completar el pedido.");
+    }
 
     return await api.post("/pedidos", payload);
   },

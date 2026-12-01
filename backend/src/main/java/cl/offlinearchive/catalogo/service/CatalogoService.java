@@ -10,6 +10,7 @@ import cl.offlinearchive.catalogo.repository.CategoriaRepository;
 import cl.offlinearchive.catalogo.repository.ProductoRepository;
 import cl.offlinearchive.common.exception.BadRequestException;
 import cl.offlinearchive.common.exception.ConflictException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +23,10 @@ public class CatalogoService {
     private final ProductoRepository productoRepository;
     private final CategoriaRepository categoriaRepository;
 
-    public CatalogoService(ProductoRepository productoRepository, CategoriaRepository categoriaRepository) {
+    private final JdbcTemplate jdbc;
+
+    public CatalogoService(ProductoRepository productoRepository, CategoriaRepository categoriaRepository, JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
         this.productoRepository = productoRepository;
         this.categoriaRepository = categoriaRepository;
     }
@@ -149,8 +153,24 @@ public class CatalogoService {
     }
 
     @Transactional
+    public void ingresarStock(Long id, int cantidad, String correo) {
+        if (cantidad <= 0) {
+            throw new BadRequestException("La cantidad debe ser mayor que cero.");
+        }
+        int registros = jdbc.update("""
+                INSERT INTO movimiento_stock (producto_id, usuario_id, tipo, cantidad, nota)
+                SELECT p.id, u.id, 'INGRESO', ?, 'Ingreso desde el panel de administración'
+                FROM producto p CROSS JOIN usuario u
+                WHERE p.id = ? AND lower(u.correo) = lower(?)
+                """, cantidad, id, correo);
+        if (registros != 1) {
+            throw new BadRequestException("No se pudo registrar el ingreso para el producto indicado.");
+        }
+    }
+
+    @Transactional
     public ProductoResponse actualizarProducto(Long id, ProductoRequest request) {
-        Producto p = productoRepository.findById(id)
+        Producto p = productoRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new BadRequestException("Producto no encontrado con id: " + id));
 
         if (request.getCodigo() != null && !request.getCodigo().isBlank()) {

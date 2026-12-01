@@ -118,7 +118,7 @@ export async function apiRequest(endpoint, options = {}, isRetry = false) {
         });
 
         if (!refreshResponse.ok) {
-          throw new Error("No se pudo renovar la sesión");
+          throw new Error("Tu sesión expiró. Inicia sesión nuevamente.");
         }
 
         const data = await refreshResponse.json();

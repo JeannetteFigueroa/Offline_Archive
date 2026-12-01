@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.HashMap;
+import java.util.TreeMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -85,12 +85,19 @@ public class PedidoService {
             List<Comuna> comunas = comunaRepository.findAllByOrderByNombreAsc();
             comuna = comunas.stream()
                     .filter(c -> c.getNombre().equalsIgnoreCase(request.getComunaNombre().trim()))
+                    .filter(c -> perteneceARegion(c, request.getRegionNombre()))
                     .findFirst()
                     .orElse(null);
         }
-        if (comuna == null) {
-            throw new BadRequestException("Selecciona una comuna válida.");
+        if (comuna == null || !perteneceARegion(comuna, request.getRegionNombre())) {
+            throw new BadRequestException("Selecciona una comuna válida para la región indicada.");
         }
+
+        // Validar el medio de pago antes de guardar el pedido
+        String metodoCodigo = request.getMetodoPagoCodigo().trim().toUpperCase();
+        MetodoPago metodoPago = metodoPagoRepository.findByCodigo(metodoCodigo)
+                .filter(MetodoPago::isActivo)
+                .orElseThrow(() -> new BadRequestException("Método de pago no disponible."));
 
         // 5. Validar productos, calcular montos y verificar stock
         int subtotal = 0;
@@ -105,22 +112,32 @@ public class PedidoService {
         pedido.setDireccionEntrega(request.getDireccionEntrega().trim());
         pedido.setCostoEnvio(tipoEntrega.getCosto());
 
-        Map<Long, Integer> cantidades = new HashMap<>();
+        Map<Long, Long> cantidades = new TreeMap<>();
         for (ItemPedidoRequest item : request.getItems()) {
             if (item == null || item.getCantidad() == null || item.getCantidad() <= 0 || item.getProductoId() == null) {
                 throw new BadRequestException("El producto y la cantidad deben ser válidos.");
             }
-            int cantidadAcumulada = cantidades.merge(item.getProductoId(), item.getCantidad(), Math::addExact);
-            Producto prod = productoRepository.findById(item.getProductoId())
+            cantidades.merge(item.getProductoId(), item.getCantidad().longValue(), Long::sum);
+        }
+
+        Map<Long, Producto> productos = new java.util.HashMap<>();
+        for (var cantidad : cantidades.entrySet()) {
+            Long productoId = cantidad.getKey();
+            Producto prod = productoRepository.buscarParaActualizar(productoId)
                     .filter(Producto::isVisible)
-                    .orElseThrow(() -> new BadRequestException("Producto no encontrado con ID: " + item.getProductoId()));
+                    .orElseThrow(() -> new BadRequestException("Producto no disponible con ID: " + productoId));
 
             // Regla de negocio: Validación estricta de stock
-            if (prod.getStock() < cantidadAcumulada) {
+            if (prod.getStock() < cantidad.getValue()) {
                 throw new BadRequestException("Stock insuficiente para el producto: " + prod.getNombre() + 
                         ". Disponible: " + prod.getStock() + " unidad(es).");
             }
 
+            productos.put(productoId, prod);
+        }
+
+        for (ItemPedidoRequest item : request.getItems()) {
+            Producto prod = productos.get(item.getProductoId());
             int precioUnitario = (prod.getPrecioOferta() != null && prod.getPrecioOferta() > 0)
                     ? prod.getPrecioOferta()
                     : prod.getPrecio();
@@ -145,12 +162,6 @@ public class PedidoService {
         // descontará automáticamente el stock de la tabla producto
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
 
-        // 6. Registrar pago
-        String metodoCodigo = request.getMetodoPagoCodigo().trim().toUpperCase();
-        MetodoPago metodoPago = metodoPagoRepository.findByCodigo(metodoCodigo)
-                .filter(MetodoPago::isActivo)
-                .orElseThrow(() -> new BadRequestException("Método de pago no disponible."));
-
         Pago pago = new Pago();
         pago.setPedido(pedidoGuardado);
         pago.setMetodoPago(metodoPago);
@@ -160,6 +171,10 @@ public class PedidoService {
         pagoRepository.save(pago);
 
         return new PedidoResponse(pedidoGuardado);
+    }
+
+    private boolean perteneceARegion(Comuna comuna, String region) {
+        return region == null || comuna.getRegion().getNombre().equalsIgnoreCase(region.trim());
     }
 
     @Transactional(readOnly = true)

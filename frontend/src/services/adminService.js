@@ -83,18 +83,7 @@ export const adminService = {
    * Agrega unidades al stock de un producto existente.
    */
   async ingresarStock(id, cantidad) {
-    const producto = await api.get(`/productos/${id}`);
-    const nuevoStock = (producto.stock || 0) + Number(cantidad);
-    return await api.put(`/productos/${id}`, {
-      nombre: producto.nombre,
-      precio: producto.precio,
-      precioOferta: producto.precioOferta,
-      categoriaSlug: producto.categoriaSlug || (producto.categoria && producto.categoria.slug),
-      stock: nuevoStock,
-      descripcion: producto.descripcion,
-      imagenUrl: producto.imagenUrl,
-      visible: producto.visible
-    });
+    return await api.post("/productos/" + id + "/stock?cantidad=" + encodeURIComponent(cantidad));
   }
 };
 

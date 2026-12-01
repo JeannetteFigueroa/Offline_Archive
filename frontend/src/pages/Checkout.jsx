@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Link,
   useNavigate
@@ -65,6 +65,7 @@ function Checkout({
 
   // Errores del formulario.
   const [errores, setErrores] = useState({});
+  const compraEnCurso = useRef(false);
   const [procesando, setProcesando] = useState(false);
   const [errorCompra, setErrorCompra] = useState("");
 
@@ -187,7 +188,7 @@ function Checkout({
 
   const finalizarCompra = async (event) => {
     event.preventDefault();
-    if (procesando || carrito.length === 0) return;
+    if (compraEnCurso.current || carrito.length === 0) return;
 
     const nuevosErrores = validarFormulario();
     setErrores(nuevosErrores);
@@ -195,6 +196,7 @@ function Checkout({
 
     if (Object.keys(nuevosErrores).length > 0) return;
 
+    compraEnCurso.current = true;
     setProcesando(true);
 
     try {
@@ -219,6 +221,7 @@ function Checkout({
       // Si falla la compra, conservamos los productos del carrito.
       setErrorCompra(error.message || "No se pudo registrar la compra.");
     } finally {
+      compraEnCurso.current = false;
       setProcesando(false);
     }
   };
