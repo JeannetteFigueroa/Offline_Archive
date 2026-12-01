@@ -26,6 +26,8 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
+import io.jsonwebtoken.Claims;
 
 @Service
 public class AuthService {
@@ -141,6 +143,7 @@ public class AuthService {
         return emitTokensAndBuildResponse(guardado, response);
     }
 
+    @Transactional
     public AuthResponse refresh(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = extractRefreshTokenFromCookies(request);
 
@@ -156,11 +159,22 @@ public class AuthService {
             throw new BadRequestException("La cuenta de usuario se encuentra inactiva.");
         }
 
-        // Rotación de tokens: se emite nuevo Access Token y nuevo Refresh Token
+        int consumidas = jdbc.update("DELETE FROM sesion_renovable WHERE id = ? AND usuario_id = ? AND expira_en > now()",
+                UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)), usuario.getId());
+        if (consumidas != 1) {
+            throw new BadCredentialsException("La sesión ya expiró o fue cerrada.");
+        }
         return emitTokensAndBuildResponse(usuario, response);
     }
 
-    public void logout(HttpServletResponse response) {
+    @Transactional
+    public void logout(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = extractRefreshTokenFromCookies(request);
+        if (refreshToken != null && jwtService.isRefreshTokenValid(refreshToken)) {
+            jdbc.update("DELETE FROM sesion_renovable WHERE id = ?",
+                    UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)));
+        }
+
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
                 .httpOnly(true)
                 .secure(isSecureCookie)
@@ -224,6 +238,10 @@ public class AuthService {
         String refreshToken = jwtService.generateRefreshToken(usuario.getCorreo());
 
         long maxAgeSeconds = jwtService.getRefreshTokenExpirationMs() / 1000;
+        jdbc.update("DELETE FROM sesion_renovable WHERE expira_en <= now()");
+        jdbc.update("INSERT INTO sesion_renovable (id, usuario_id, expira_en) VALUES (?, ?, ?)",
+                UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)),
+                usuario.getId(), OffsetDateTime.now().plusSeconds(maxAgeSeconds));
 
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
                 .httpOnly(true)

@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 
 @Service
@@ -53,6 +54,7 @@ public class JwtService {
 
         return Jwts.builder()
                 .claims(extraClaims)
+                .id(UUID.randomUUID().toString())
                 .subject(subject)
                 .issuedAt(now)
                 .expiration(expiryDate)
@@ -93,7 +95,7 @@ public class JwtService {
             Claims claims = extractAllClaims(token);
             if (claims == null) return false;
             String type = claims.get("type", String.class);
-            return "REFRESH".equals(type) && !isTokenExpired(token);
+            return "REFRESH".equals(type) && claims.getId() != null && !isTokenExpired(token);
         } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
