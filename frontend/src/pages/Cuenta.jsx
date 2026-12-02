@@ -11,12 +11,11 @@ import { useNavigate } from "react-router-dom";
 
 import {
   getStoredSession,
-  getAccount,
-  clearSession,
   formatBirthDate
 } from "../utils/auth";
 
 import AccountFooter from "../components/AccountFooter";
+import authService from "../services/authService";
 import pedidoService from "../services/pedidoService";
 
 import "../styles/account.css";
@@ -24,7 +23,10 @@ import "../styles/account.css";
 function Cuenta() {
   const navigate = useNavigate();
   const session = getStoredSession();
-  const account = getAccount();
+  const [errorPerfil, setErrorPerfil] = useState("");
+  const [perfil, setPerfil] = useState(null);
+  const account = perfil;
+  const [validando, setValidando] = useState(true);
 
   // Estados para el historial de compras.
   const [ordenesUsuario, setOrdenesUsuario] = useState([]);
@@ -33,7 +35,7 @@ function Cuenta() {
 
   // Comprueba que exista una sesión válida.
   const isAuthorized = Boolean(
-    session && account && session.email === account.email
+    session && session.role === "customer"
   );
 
   // Verifica el acceso a la cuenta.
@@ -67,17 +69,37 @@ function Cuenta() {
       }
     };
 
-    cargarPedidos();
-  }, [isAuthorized, session?.email, session?.role]);
+    let cancelado = false;
+    authService.getPerfil().then((datos) => {
+      if (datos.rol !== "CLIENTE" || datos.correo?.toLowerCase() !== session.email?.toLowerCase()) {
+        if (!cancelado) navigate("/login");
+        return;
+      }
+      if (!cancelado) setPerfil({
+        name: datos.nombre,
+        email: datos.correo,
+        birthDate: datos.fechaNacimiento,
+        region: datos.region,
+        commune: datos.comuna,
+        address: datos.direccion
+      });
+      cargarPedidos();
+    }).catch(() => {
+      if (!cancelado) setErrorPerfil("No se pudo validar la sesión. Inténtalo nuevamente.");
+    }).finally(() => { if (!cancelado) setValidando(false); });
+    return () => { cancelado = true; };
+  }, [isAuthorized, session?.email, session?.role, navigate]);
 
   // Evita mostrar la cuenta a usuarios no autorizados.
   if (!isAuthorized || session?.role === "admin") {
     return null;
   }
+  if (validando) return <p>Validando sesión...</p>;
+  if (!account) return <p role="alert">{errorPerfil || "No se pudo validar la sesión."}</p>;
 
   // Cierre de sesión.
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    await authService.logout();
     navigate("/");
   };
 
@@ -116,6 +138,7 @@ function Cuenta() {
           </button>
         </header>
 
+        {errorPerfil && <p role="alert">{errorPerfil}</p>}
         {/* DATOS DEL USUARIO */}
         <section className="account-card">
           <div className="account-card-header">

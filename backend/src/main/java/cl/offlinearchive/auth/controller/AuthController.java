@@ -77,8 +77,8 @@ public class AuthController {
     @PostMapping("/logout")
     @Operation(summary = "Cerrar sesión", description = "Invalida la sesión eliminando la Cookie HttpOnly del Refresh Token.")
     @ApiResponse(responseCode = "200", description = "Sesión cerrada correctamente")
-    public ResponseEntity<Map<String, String>> logout(HttpServletResponse response) {
-        authService.logout(response);
+    public ResponseEntity<Map<String, String>> logout(HttpServletRequest request, HttpServletResponse response) {
+        authService.logout(request, response);
         return ResponseEntity.ok(Map.of("mensaje", "Sesión cerrada exitosamente"));
     }
 

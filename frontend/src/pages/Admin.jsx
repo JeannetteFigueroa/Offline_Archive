@@ -27,13 +27,7 @@ import AdminPedidos from "../components/admin/AdminPedidos";
 import AdminCuenta from "../components/admin/AdminCuenta";
 
 // Persistencia, API y autenticación
-import {
-  leerOrdenes,
-  guardarOrdenes,
-  leerCategorias,
-  CATEGORIAS_INICIALES
-} from "../data/tienda";
-import { clearSession } from "../utils/auth";
+import authService from "../services/authService";
 import adminService from "../services/adminService";
 import "../styles/admin.css";
 
@@ -60,10 +54,6 @@ function obtenerDescuentoProducto(producto) {
   return Math.round((1 - Number(producto.precioOferta) / Number(producto.precio)) * 100);
 }
 
-function cargarOrdenesIniciales() {
-  return leerOrdenes() || [];
-}
-
 /* ─── Componente Principal Admin ─────────────────────────────────────────────── */
 
 function Admin({ productos, setProductos }) {
@@ -74,8 +64,8 @@ function Admin({ productos, setProductos }) {
   const seccion = location.pathname.replace("/admin", "") || "/";
 
   // Estados globales de administración sincronizados con PostgreSQL
-  const [categorias, setCategorias] = useState(() => leerCategorias());
-  const [ordenes, setOrdenes] = useState(() => cargarOrdenesIniciales());
+  const [categorias, setCategorias] = useState([]);
+  const [ordenes, setOrdenes] = useState([]);
   const [metricasDb, setMetricasDb] = useState(null);
   const [mensaje, setMensaje] = useState("");
 
@@ -85,7 +75,7 @@ function Admin({ productos, setProductos }) {
       const lista = await adminService.getAllProductosAdmin();
       if (Array.isArray(lista)) {
         const normalizados = lista.map((p) => ({
-          id: p.codigo || String(p.id),
+          id: p.id,
           backendId: p.id,
           codigo: p.codigo,
           nombre: p.nombre,
@@ -121,7 +111,7 @@ function Admin({ productos, setProductos }) {
         setCategorias(mapeadas);
       }
     } catch {
-      setCategorias(CATEGORIAS_INICIALES);
+      setMensaje("No se pudieron cargar las categorías.");
     }
   }, []);
 
@@ -189,8 +179,8 @@ function Admin({ productos, setProductos }) {
    * Cierra la sesión activa del administrador (limpia tokens de storage)
    * y redirige al inicio de sesión.
    */
-  const cerrarSesionAdmin = () => {
-    clearSession();
+  const cerrarSesionAdmin = async () => {
+    await authService.logout();
     navigate("/login");
   };
 
@@ -200,63 +190,37 @@ function Admin({ productos, setProductos }) {
    */
   const alternarVisibilidad = async (id) => {
     const prod = productos.find((p) => p.id === id);
-    const nuevoEstado = !prod?.oculto;
-
-    setProductos((actuales) =>
-      actuales.map((p) => (p.id === id ? { ...p, oculto: nuevoEstado } : p))
-    );
-
-    setMensaje(
-      nuevoEstado
-        ? `"${prod?.nombre || "Producto"}" ha sido ocultado de la tienda.`
-        : `"${prod?.nombre || "Producto"}" ahora es visible en la tienda.`
-    );
+    if (!prod) return;
 
     try {
-      const backendId = prod?.backendId || (typeof prod?.id === "number" ? prod.id : null);
-      if (backendId) {
-        await adminService.actualizarProducto(backendId, {
-          nombre: prod.nombre,
-          precio: prod.precio,
-          precioOferta: prod.precioOferta,
-          categoriaSlug: prod.categoria,
-          visible: !nuevoEstado
-        });
-      }
-    } catch {
-      // Si la API falla, ya se actualizó localmente
+      await adminService.actualizarProducto(prod.backendId || id, {
+        nombre: prod.nombre,
+        precio: prod.precio,
+        precioOferta: prod.precioOferta,
+        categoriaSlug: prod.categoria,
+        visible: prod.oculto
+      });
+      await recargarProductos();
+      setMensaje(prod.oculto
+        ? '"' + prod.nombre + '" ahora es visible en la tienda.'
+        : '"' + prod.nombre + '" ha sido ocultado de la tienda.');
+    } catch (error) {
+      setMensaje(error.message || "No se pudo actualizar la visibilidad.");
     }
   };
 
-  /**
-   * Actualiza el estado de preparación de un pedido en el backend PostgreSQL.
-   */
   const cambiarEstado = async (id, nuevoEstado) => {
     try {
-      const pedidoObj = ordenes.find((o) => o.backendId === id || o.id === id);
-      const idParaApi = pedidoObj?.backendId || (typeof id === "number" ? id : null);
-
-      if (idParaApi) {
-        await adminService.actualizarEstadoPedido(idParaApi, nuevoEstado);
-        await recargarPedidos();
-        await recargarDashboard();
-        await recargarProductos();
-      } else {
-        const actualizadas = ordenes.map((orden) =>
-          orden.id === id ? { ...orden, estado: nuevoEstado, estadoCodigo: nuevoEstado } : orden
-        );
-        setOrdenes(actualizadas);
-        guardarOrdenes(actualizadas);
-      }
-    } catch {
-      const actualizadas = ordenes.map((orden) =>
-        orden.id === id ? { ...orden, estado: nuevoEstado, estadoCodigo: nuevoEstado } : orden
-      );
-      setOrdenes(actualizadas);
-      guardarOrdenes(actualizadas);
+      const pedido = ordenes.find((o) => o.backendId === id || o.id === id);
+      if (!pedido) return;
+      await adminService.actualizarEstadoPedido(pedido.backendId, nuevoEstado);
+      await recargarPedidos();
+      await recargarDashboard();
+      await recargarProductos();
+      setMensaje("Pedido " + pedido.numeroPedido + ": " + nuevoEstado.toLowerCase() + ".");
+    } catch (error) {
+      setMensaje(error.message || "No se pudo actualizar el pedido.");
     }
-
-    setMensaje(`Pedido ${id}: ${nuevoEstado.toLowerCase()}.`);
   };
 
   return (

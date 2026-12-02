@@ -10,6 +10,7 @@ import cl.offlinearchive.catalogo.repository.CategoriaRepository;
 import cl.offlinearchive.catalogo.repository.ProductoRepository;
 import cl.offlinearchive.common.exception.BadRequestException;
 import cl.offlinearchive.common.exception.ConflictException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +23,10 @@ public class CatalogoService {
     private final ProductoRepository productoRepository;
     private final CategoriaRepository categoriaRepository;
 
-    public CatalogoService(ProductoRepository productoRepository, CategoriaRepository categoriaRepository) {
+    private final JdbcTemplate jdbc;
+
+    public CatalogoService(ProductoRepository productoRepository, CategoriaRepository categoriaRepository, JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
         this.productoRepository = productoRepository;
         this.categoriaRepository = categoriaRepository;
     }
@@ -131,11 +135,17 @@ public class CatalogoService {
         p.setDescripcion(request.getDescripcion() != null ? request.getDescripcion().trim() : null);
         p.setPrecio(request.getPrecio());
         p.setPrecioOferta(request.getPrecioOferta());
-        p.setStock(request.getStock() != null && request.getStock() >= 0 ? request.getStock() : 0);
+        int stockInicial = request.getStock() != null && request.getStock() >= 0 ? request.getStock() : 0;
+        p.setStock(0);
         p.setImagenUrl(request.getImagenUrl());
         p.setVisible(request.getVisible() != null ? request.getVisible() : true);
 
-        return new ProductoResponse(productoRepository.save(p));
+        productoRepository.saveAndFlush(p);
+        if (stockInicial > 0) {
+            jdbc.update("INSERT INTO movimiento_stock (producto_id, tipo, cantidad, nota) VALUES (?, 'INGRESO', ?, 'Stock inicial de producto')", p.getId(), stockInicial);
+            p.setStock(stockInicial);
+        }
+        return new ProductoResponse(p);
     }
 
     private String generarCodigoUnico() {
@@ -149,8 +159,24 @@ public class CatalogoService {
     }
 
     @Transactional
+    public void ingresarStock(Long id, int cantidad, String correo) {
+        if (cantidad <= 0) {
+            throw new BadRequestException("La cantidad debe ser mayor que cero.");
+        }
+        int registros = jdbc.update("""
+                INSERT INTO movimiento_stock (producto_id, usuario_id, tipo, cantidad, nota)
+                SELECT p.id, u.id, 'INGRESO', ?, 'Ingreso desde el panel de administración'
+                FROM producto p CROSS JOIN usuario u
+                WHERE p.id = ? AND lower(u.correo) = lower(?)
+                """, cantidad, id, correo);
+        if (registros != 1) {
+            throw new BadRequestException("No se pudo registrar el ingreso para el producto indicado.");
+        }
+    }
+
+    @Transactional
     public ProductoResponse actualizarProducto(Long id, ProductoRequest request) {
-        Producto p = productoRepository.findById(id)
+        Producto p = productoRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new BadRequestException("Producto no encontrado con id: " + id));
 
         if (request.getCodigo() != null && !request.getCodigo().isBlank()) {
@@ -176,9 +202,7 @@ public class CatalogoService {
         p.setDescripcion(request.getDescripcion() != null ? request.getDescripcion().trim() : null);
         p.setPrecio(request.getPrecio());
         p.setPrecioOferta(request.getPrecioOferta());
-        if (request.getStock() != null && request.getStock() >= 0) {
-            p.setStock(request.getStock());
-        }
+        int stockAnterior = p.getStock();
         if (request.getVisible() != null) {
             p.setVisible(request.getVisible());
         }
@@ -186,20 +210,24 @@ public class CatalogoService {
             p.setImagenUrl(request.getImagenUrl());
         }
 
-        return new ProductoResponse(productoRepository.save(p));
+        productoRepository.saveAndFlush(p);
+        if (request.getStock() != null && request.getStock() >= 0 && request.getStock() != stockAnterior) {
+            jdbc.update("INSERT INTO movimiento_stock (producto_id, tipo, cantidad, nota) VALUES (?, 'AJUSTE', ?, 'Ajuste desde el panel de administración')", p.getId(), request.getStock() - stockAnterior);
+            p.setStock(request.getStock());
+        }
+        return new ProductoResponse(p);
     }
 
     @Transactional
     public void eliminarProducto(Long id) {
-        Producto p = productoRepository.findById(id)
+        Producto p = productoRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new BadRequestException("Producto no encontrado con id: " + id));
-        try {
-            productoRepository.delete(p);
-            productoRepository.flush();
-        } catch (Exception e) {
-            // Si el producto tiene referencias históricas en pedidos o stock, se desactiva del catálogo
+        Boolean tieneHistorial = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM detalle_pedido WHERE producto_id = ? UNION ALL SELECT 1 FROM movimiento_stock WHERE producto_id = ?)", Boolean.class, id, id);
+        if (Boolean.TRUE.equals(tieneHistorial)) {
             p.setVisible(false);
             productoRepository.save(p);
+        } else {
+            productoRepository.delete(p);
         }
     }
 

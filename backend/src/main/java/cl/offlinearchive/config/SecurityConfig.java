@@ -1,6 +1,7 @@
 package cl.offlinearchive.config;
 
 import cl.offlinearchive.auth.jwt.JwtAuthenticationFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -25,8 +26,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final List<String> allowedOrigins;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
+            @Value("${app.cors.allowed-origins}") List<String> allowedOrigins) {
+        this.allowedOrigins = allowedOrigins;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
     }
 
@@ -40,6 +44,9 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, failure) -> response.setStatus(401))
+                        .accessDeniedHandler((request, response, failure) -> response.setStatus(403)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // 1. Documentación Swagger / OpenAPI
@@ -58,14 +65,16 @@ public class SecurityConfig {
                                 "/v1/auth/logout"
                         ).permitAll()
 
-                        // 3. Catálogo, ubicaciones y consulta de pedidos públicos en modo lectura (GET)
+                        // Rutas administrativas antes de las reglas públicas del catálogo
+                        .requestMatchers("/v1/admin/**", "/v1/productos/admin/**", "/v1/pedidos/admin/**", "/v1/contacto/admin/**").hasRole("ADMIN")
+
+                        // 3. Catálogo, ubicaciones y opciones de compra públicas (GET)
                         .requestMatchers(HttpMethod.GET, 
                                 "/v1/productos/**", 
                                 "/v1/categorias/**", 
                                 "/v1/ubicaciones/**", 
                                 "/v1/pedidos/tipos-entrega", 
-                                "/v1/pedidos/metodos-pago", 
-                                "/v1/pedidos/{numeroPedido:[A-Z0-9_-]+}"
+                                "/v1/pedidos/metodos-pago"
                         ).permitAll()
 
                         // 4. Procesamiento de pedidos y formulario de contacto (Público)
@@ -79,9 +88,6 @@ public class SecurityConfig {
                         // 6. Perfil, cambio de contraseña y mis pedidos requieren autenticación
                         .requestMatchers("/v1/auth/perfil", "/v1/auth/cambiar-password", "/v1/pedidos/mis-pedidos").authenticated()
 
-                        // 7. Rutas administrativas
-                        .requestMatchers("/v1/admin/**", "/v1/pedidos/admin/**", "/v1/contacto/admin/**").hasRole("ADMIN")
-
                         // 8. Cualquier otra petición requiere autenticación
                         .anyRequest().authenticated()
                 )
@@ -93,11 +99,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(
-                "http://localhost:5173",
-                "http://127.0.0.1:5173",
-                "http://localhost:3000"
-        ));
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Origin"));
         configuration.setExposedHeaders(List.of("Set-Cookie", "Authorization"));

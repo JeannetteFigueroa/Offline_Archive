@@ -14,6 +14,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -41,8 +43,10 @@ public class PedidoController {
     })
     public ResponseEntity<PedidoResponse> crearPedido(
             @Valid @RequestBody CrearPedidoRequest request,
-            @AuthenticationPrincipal String correoUsuario
+            Authentication autenticacion
     ) {
+        String correoUsuario = autenticacion != null && autenticacion.isAuthenticated()
+                && !(autenticacion instanceof AnonymousAuthenticationToken) ? autenticacion.getName() : null;
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pedidoService.crearPedido(request, correoUsuario));
     }
@@ -81,12 +85,14 @@ public class PedidoController {
     }
 
     @GetMapping("/{numeroPedido}")
+    @SecurityRequirement(name = "BearerAuth")
     @Operation(
             summary = "Consultar estado de pedido por número de seguimiento",
-            description = "Permite a un cliente o admin consultar un pedido por su código (ej: OFF-000001). **Permiso: Público.**"
+            description = "Permite al titular del pedido o a un administrador consultar el pedido."
     )
-    public ResponseEntity<PedidoResponse> obtenerPorNumero(@PathVariable String numeroPedido) {
-        return ResponseEntity.ok(pedidoService.obtenerPorNumero(numeroPedido));
+    public ResponseEntity<PedidoResponse> obtenerPorNumero(@PathVariable String numeroPedido, Authentication autenticacion) {
+        return ResponseEntity.ok(pedidoService.obtenerPorNumero(numeroPedido, autenticacion.getName(),
+                autenticacion.getAuthorities().stream().anyMatch(rol -> rol.getAuthority().equals("ROLE_ADMIN"))));
     }
 
     @GetMapping("/tipos-entrega")

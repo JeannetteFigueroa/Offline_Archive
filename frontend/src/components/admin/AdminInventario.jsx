@@ -11,11 +11,6 @@
  */
 
 import { useState } from "react";
-import {
-  crearProducto,
-  actualizarProducto,
-  eliminarProducto
-} from "../../data/tienda";
 import adminService from "../../services/adminService";
 
 const money = (n) => `$${Number(n || 0).toLocaleString("es-CL")}`;
@@ -46,9 +41,7 @@ const initialEditForm = {
 
 function AdminInventario({
   productos,
-  setProductos,
   categorias,
-  obtenerCategoriaLabel,
   productoTieneOferta,
   obtenerDescuentoProducto,
   alternarVisibilidad,
@@ -204,34 +197,10 @@ function AdminInventario({
 
     try {
       await adminService.crearProducto(payload);
-      if (typeof recargarProductos === "function") {
-        await recargarProductos();
-      } else {
-        const nuevo = {
-          ...form,
-          id: Date.now(),
-          codigo: codigoIngresado,
-          precio: precioBase,
-          stock: Number(form.stock),
-          precioOferta: precioOfertaFinal,
-          descuento: descuentoFinal,
-          oculto: false
-        };
-        setProductos((actuales) => crearProducto(actuales, nuevo));
-      }
-    } catch {
-      // Fallback local
-      const nuevo = {
-        ...form,
-        id: Date.now(),
-        codigo: codigoIngresado,
-        precio: precioBase,
-        stock: Number(form.stock),
-        precioOferta: precioOfertaFinal,
-        descuento: descuentoFinal,
-        oculto: false
-      };
-      setProductos((actuales) => crearProducto(actuales, nuevo));
+      await recargarProductos?.();
+    } catch (error) {
+      setMensaje(error.message || "No se pudo crear el producto.");
+      return;
     }
 
     setForm(initialForm);
@@ -353,38 +322,11 @@ function AdminInventario({
     };
 
     try {
-      if (typeof editandoId === "number" && editandoId > 0) {
-        await adminService.actualizarProducto(editandoId, payload);
-      }
-      if (typeof recargarProductos === "function") {
-        await recargarProductos();
-      } else {
-        setProductos((actuales) =>
-          actualizarProducto(actuales, editandoId, {
-            nombre: editForm.nombre.trim(),
-            precio: precioNormal,
-            precioOferta: esOferta ? precioVenta : null,
-            descuento,
-            categoria: editForm.categoria,
-            categoriaLabel: obtenerCategoriaLabel(editForm.categoria),
-            descripcion: editForm.descripcion.trim(),
-            imagen: editForm.imagen
-          })
-        );
-      }
-    } catch {
-      setProductos((actuales) =>
-        actualizarProducto(actuales, editandoId, {
-          nombre: editForm.nombre.trim(),
-          precio: precioNormal,
-          precioOferta: esOferta ? precioVenta : null,
-          descuento,
-          categoria: editForm.categoria,
-          categoriaLabel: obtenerCategoriaLabel(editForm.categoria),
-          descripcion: editForm.descripcion.trim(),
-          imagen: editForm.imagen
-        })
-      );
+      await adminService.actualizarProducto(editandoId, payload);
+      await recargarProductos?.();
+    } catch (error) {
+      setMensaje(error.message || "No se pudo actualizar el producto.");
+      return;
     }
 
     setMensaje(
@@ -401,18 +343,12 @@ function AdminInventario({
   const handleEliminarProducto = async (producto) => {
     const idBackend = producto.backendId || (typeof producto.id === "number" ? producto.id : null);
     try {
-      if (idBackend) {
-        await adminService.eliminarProducto(idBackend);
-      }
-      if (typeof recargarProductos === "function") {
-        await recargarProductos();
-      } else {
-        setProductos((actuales) => eliminarProducto(actuales, producto.id));
-      }
-    } catch {
-      setProductos((actuales) => eliminarProducto(actuales, producto.id));
-    }
-    setMensaje("Producto eliminado del catálogo.");
+      await adminService.eliminarProducto(idBackend);
+      await recargarProductos?.();
+    } catch (error) {
+      setMensaje(error.message || "No se pudo eliminar el producto.");
+      return;
+    }    setMensaje("Producto eliminado del catálogo.");
   };
 
   return (

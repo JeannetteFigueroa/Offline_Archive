@@ -16,7 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.TreeMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -59,7 +60,9 @@ public class PedidoService {
         // 1. Resolver usuario (opcional si compra como invitado o autenticado)
         Usuario usuario = null;
         if (correoUsuarioAutenticado != null && !correoUsuarioAutenticado.isBlank()) {
-            usuario = usuarioRepository.findByCorreoIgnoreCase(correoUsuarioAutenticado).orElse(null);
+            usuario = usuarioRepository.findByCorreoIgnoreCase(correoUsuarioAutenticado)
+                    .filter(u -> Boolean.TRUE.equals(u.getActivo()))
+                    .orElseThrow(() -> new org.springframework.security.authentication.BadCredentialsException("Debes iniciar sesión nuevamente."));
         }
 
         // 2. Resolver Estado inicial (PENDIENTE o CONFIRMADO)
@@ -70,6 +73,7 @@ public class PedidoService {
         // 3. Resolver Tipo de Entrega
         String tipoCodigo = request.getTipoEntregaCodigo().trim().toUpperCase();
         TipoEntrega tipoEntrega = tipoEntregaRepository.findByCodigo(tipoCodigo)
+                .filter(TipoEntrega::isActivo)
                 .orElseThrow(() -> new BadRequestException("Tipo de entrega no válido: " + request.getTipoEntregaCodigo()));
 
         // 4. Resolver Comuna
@@ -77,18 +81,23 @@ public class PedidoService {
         if (request.getComunaId() != null) {
             comuna = comunaRepository.findById(request.getComunaId()).orElse(null);
         }
-        if (comuna == null && request.getComunaNombre() != null && !request.getComunaNombre().isBlank()) {
+        if (request.getComunaId() == null && request.getComunaNombre() != null && !request.getComunaNombre().isBlank()) {
             List<Comuna> comunas = comunaRepository.findAllByOrderByNombreAsc();
             comuna = comunas.stream()
                     .filter(c -> c.getNombre().equalsIgnoreCase(request.getComunaNombre().trim()))
+                    .filter(c -> perteneceARegion(c, request.getRegionNombre()))
                     .findFirst()
                     .orElse(null);
         }
-        if (comuna == null) {
-            // Comuna por defecto (Santiago)
-            comuna = comunaRepository.findAll().stream().findFirst()
-                    .orElseThrow(() -> new BadRequestException("No hay comunas registradas en la base de datos."));
+        if (comuna == null || !perteneceARegion(comuna, request.getRegionNombre())) {
+            throw new BadRequestException("Selecciona una comuna válida para la región indicada.");
         }
+
+        // Validar el medio de pago antes de guardar el pedido
+        String metodoCodigo = request.getMetodoPagoCodigo().trim().toUpperCase();
+        MetodoPago metodoPago = metodoPagoRepository.findByCodigo(metodoCodigo)
+                .filter(MetodoPago::isActivo)
+                .orElseThrow(() -> new BadRequestException("Método de pago no disponible."));
 
         // 5. Validar productos, calcular montos y verificar stock
         int subtotal = 0;
@@ -103,16 +112,32 @@ public class PedidoService {
         pedido.setDireccionEntrega(request.getDireccionEntrega().trim());
         pedido.setCostoEnvio(tipoEntrega.getCosto());
 
+        Map<Long, Long> cantidades = new TreeMap<>();
         for (ItemPedidoRequest item : request.getItems()) {
-            Producto prod = productoRepository.findById(item.getProductoId())
-                    .orElseThrow(() -> new BadRequestException("Producto no encontrado con ID: " + item.getProductoId()));
+            if (item == null || item.getCantidad() == null || item.getCantidad() <= 0 || item.getProductoId() == null) {
+                throw new BadRequestException("El producto y la cantidad deben ser válidos.");
+            }
+            cantidades.merge(item.getProductoId(), item.getCantidad().longValue(), Long::sum);
+        }
+
+        Map<Long, Producto> productos = new java.util.HashMap<>();
+        for (var cantidad : cantidades.entrySet()) {
+            Long productoId = cantidad.getKey();
+            Producto prod = productoRepository.buscarParaActualizar(productoId)
+                    .filter(Producto::isVisible)
+                    .orElseThrow(() -> new BadRequestException("Producto no disponible con ID: " + productoId));
 
             // Regla de negocio: Validación estricta de stock
-            if (prod.getStock() < item.getCantidad()) {
+            if (prod.getStock() < cantidad.getValue()) {
                 throw new BadRequestException("Stock insuficiente para el producto: " + prod.getNombre() + 
                         ". Disponible: " + prod.getStock() + " unidad(es).");
             }
 
+            productos.put(productoId, prod);
+        }
+
+        for (ItemPedidoRequest item : request.getItems()) {
+            Producto prod = productos.get(item.getProductoId());
             int precioUnitario = (prod.getPrecioOferta() != null && prod.getPrecioOferta() > 0)
                     ? prod.getPrecioOferta()
                     : prod.getPrecio();
@@ -137,12 +162,6 @@ public class PedidoService {
         // descontará automáticamente el stock de la tabla producto
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
 
-        // 6. Registrar pago
-        String metodoCodigo = request.getMetodoPagoCodigo().trim().toUpperCase();
-        MetodoPago metodoPago = metodoPagoRepository.findByCodigo(metodoCodigo)
-                .orElseGet(() -> metodoPagoRepository.findAll().stream().findFirst()
-                        .orElseThrow(() -> new BadRequestException("Método de pago no disponible.")));
-
         Pago pago = new Pago();
         pago.setPedido(pedidoGuardado);
         pago.setMetodoPago(metodoPago);
@@ -152,6 +171,10 @@ public class PedidoService {
         pagoRepository.save(pago);
 
         return new PedidoResponse(pedidoGuardado);
+    }
+
+    private boolean perteneceARegion(Comuna comuna, String region) {
+        return region == null || comuna.getRegion().getNombre().equalsIgnoreCase(region.trim());
     }
 
     @Transactional(readOnly = true)
@@ -171,15 +194,17 @@ public class PedidoService {
     }
 
     @Transactional(readOnly = true)
-    public PedidoResponse obtenerPorNumero(String numeroPedido) {
+    public PedidoResponse obtenerPorNumero(String numeroPedido, String correoUsuario, boolean administrador) {
         Pedido p = pedidoRepository.findByNumeroPedido(numeroPedido)
+                .filter(pedido -> administrador || (pedido.getUsuario() != null
+                        && pedido.getUsuario().getCorreo().equalsIgnoreCase(correoUsuario)))
                 .orElseThrow(() -> new BadRequestException("Pedido no encontrado con número: " + numeroPedido));
         return new PedidoResponse(p);
     }
 
     @Transactional
     public PedidoResponse actualizarEstadoPedido(Long id, String nuevoEstadoCodigo) {
-        Pedido pedido = pedidoRepository.findById(id)
+        Pedido pedido = pedidoRepository.buscarParaActualizar(id)
                 .orElseThrow(() -> new BadRequestException("Pedido no encontrado con id: " + id));
 
         String codigoActual = pedido.getEstado().getCodigo();
@@ -192,18 +217,17 @@ public class PedidoService {
         EstadoPedido nuevoEstado = estadoPedidoRepository.findByCodigo(codigoNuevo)
                 .orElseThrow(() -> new BadRequestException("Estado de pedido no válido: " + codigoNuevo));
 
-        // Si el pedido se anula/cancela, devolvemos las unidades al stock del producto
-        if ("CANCELADO".equalsIgnoreCase(codigoNuevo) && !"CANCELADO".equalsIgnoreCase(codigoActual)) {
-            for (DetallePedido d : pedido.getDetalles()) {
-                if (d.getProducto() != null) {
-                    Producto prod = d.getProducto();
-                    int stockActual = prod.getStock() != null ? prod.getStock() : 0;
-                    prod.setStock(stockActual + d.getCantidad());
-                    productoRepository.save(prod);
-                }
-            }
+        boolean permitida = switch (codigoActual) {
+            case "PENDIENTE", "PAGADA" -> List.of("CONFIRMADO", "CANCELADO").contains(codigoNuevo);
+            case "CONFIRMADO" -> List.of("PREPARADO", "CANCELADO").contains(codigoNuevo);
+            case "PREPARADO" -> "CANCELADO".equals(codigoNuevo);
+            default -> false;
+        };
+        if (!permitida) {
+            throw new BadRequestException("El pedido no puede pasar de " + codigoActual + " a " + codigoNuevo + ".");
         }
 
+        // La reposición se registra mediante el trigger de cancelación.
         pedido.setEstado(nuevoEstado);
         return new PedidoResponse(pedidoRepository.save(pedido));
     }

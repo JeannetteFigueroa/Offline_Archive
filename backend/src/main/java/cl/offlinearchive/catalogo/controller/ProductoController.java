@@ -83,6 +83,17 @@ public class ProductoController {
         return ResponseEntity.status(HttpStatus.CREATED).body(catalogoService.crearProducto(request));
     }
 
+    @PostMapping("/{id}/stock")
+    @SecurityRequirement(name = "BearerAuth")
+    public ResponseEntity<Void> ingresarStock(
+            @PathVariable Long id,
+            @RequestParam int cantidad,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal String correo
+    ) {
+        catalogoService.ingresarStock(id, cantidad, correo);
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/{id}")
     @SecurityRequirement(name = "BearerAuth")
     @Operation(

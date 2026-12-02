@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,6 +26,8 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
+import io.jsonwebtoken.Claims;
 
 @Service
 public class AuthService {
@@ -40,17 +43,20 @@ public class AuthService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final JdbcTemplate jdbc;
     private final boolean isSecureCookie;
 
     public AuthService(
             UsuarioRepository usuarioRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
+            JdbcTemplate jdbc,
             @Value("${app.jwt.cookie-secure:false}") boolean isSecureCookie
     ) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.jdbc = jdbc;
         this.isSecureCookie = isSecureCookie;
     }
 
@@ -100,6 +106,10 @@ public class AuthService {
             throw new ConflictException("El correo ya se encuentra registrado.");
         }
 
+        if (!Boolean.TRUE.equals(request.getTerminosAceptados())) {
+            throw new BadRequestException("Debes aceptar los términos y condiciones.");
+        }
+
         Usuario usuario = new Usuario();
         usuario.setNombre(request.getNombre().trim());
         usuario.setApellidos(request.getApellidos().trim());
@@ -109,13 +119,31 @@ public class AuthService {
         usuario.setFechaNacimiento(request.getFechaNacimiento());
         usuario.setRol("CLIENTE"); // Seguridad: nunca permitir registro directo como ADMIN
         usuario.setActivo(true);
-        usuario.setTerminosAceptadosAt(Boolean.TRUE.equals(request.getTerminosAceptados()) ? OffsetDateTime.now() : null);
+        usuario.setTerminosAceptadosAt(OffsetDateTime.now());
 
-        Usuario guardado = usuarioRepository.save(usuario);
+        Usuario guardado = usuarioRepository.saveAndFlush(usuario);
+
+        if (request.getDireccion() != null || request.getComuna() != null || request.getRegion() != null) {
+            if (request.getDireccion() == null || request.getDireccion().isBlank()
+                    || request.getDireccion().trim().length() > 300
+                    || request.getComuna() == null || request.getRegion() == null) {
+                throw new BadRequestException("Indica una región, comuna y dirección válidas.");
+            }
+            int insertadas = jdbc.update("""
+                    INSERT INTO direccion (usuario_id, comuna_id, direccion, es_principal)
+                    SELECT ?, c.id, ?, true FROM comuna c JOIN region r ON r.id = c.region_id
+                    WHERE lower(c.nombre) = lower(?) AND lower(r.nombre) = lower(?)
+                    """, guardado.getId(), request.getDireccion().trim(), request.getComuna().trim(),
+                    request.getRegion().trim());
+            if (insertadas != 1) {
+                throw new BadRequestException("La comuna indicada no pertenece a la región seleccionada.");
+            }
+        }
 
         return emitTokensAndBuildResponse(guardado, response);
     }
 
+    @Transactional
     public AuthResponse refresh(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = extractRefreshTokenFromCookies(request);
 
@@ -131,11 +159,22 @@ public class AuthService {
             throw new BadRequestException("La cuenta de usuario se encuentra inactiva.");
         }
 
-        // Rotación de tokens: se emite nuevo Access Token y nuevo Refresh Token
+        int consumidas = jdbc.update("DELETE FROM sesion_renovable WHERE id = ? AND usuario_id = ? AND expira_en > now()",
+                UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)), usuario.getId());
+        if (consumidas != 1) {
+            throw new BadCredentialsException("La sesión ya expiró o fue cerrada.");
+        }
         return emitTokensAndBuildResponse(usuario, response);
     }
 
-    public void logout(HttpServletResponse response) {
+    @Transactional
+    public void logout(HttpServletRequest request, HttpServletResponse response) {
+        String refreshToken = extractRefreshTokenFromCookies(request);
+        if (refreshToken != null && jwtService.isRefreshTokenValid(refreshToken)) {
+            jdbc.update("DELETE FROM sesion_renovable WHERE id = ?",
+                    UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)));
+        }
+
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
                 .httpOnly(true)
                 .secure(isSecureCookie)
@@ -153,7 +192,7 @@ public class AuthService {
         Usuario usuario = usuarioRepository.findByCorreoIgnoreCase(correo)
                 .orElseThrow(() -> new BadRequestException("Usuario no encontrado."));
 
-        return new UsuarioResponse(usuario);
+        return datosPerfil(usuario);
     }
 
     @Transactional
@@ -171,6 +210,22 @@ public class AuthService {
 
         usuario.setPasswordHash(passwordEncoder.encode(request.getNuevaPassword()));
         usuarioRepository.save(usuario);
+        jdbc.update("DELETE FROM sesion_renovable WHERE usuario_id = ?", usuario.getId());
+    }
+
+    private UsuarioResponse datosPerfil(Usuario usuario) {
+        UsuarioResponse perfil = new UsuarioResponse(usuario);
+        jdbc.query("""
+                SELECT r.nombre AS region, c.nombre AS comuna, d.direccion
+                FROM direccion d JOIN comuna c ON d.comuna_id = c.id
+                JOIN region r ON c.region_id = r.id
+                WHERE d.usuario_id = ? AND d.es_principal
+                """, rs -> {
+            perfil.setRegion(rs.getString("region"));
+            perfil.setComuna(rs.getString("comuna"));
+            perfil.setDireccion(rs.getString("direccion"));
+        }, usuario.getId());
+        return perfil;
     }
 
     private AuthResponse emitTokensAndBuildResponse(Usuario usuario, HttpServletResponse response) {
@@ -184,6 +239,10 @@ public class AuthService {
         String refreshToken = jwtService.generateRefreshToken(usuario.getCorreo());
 
         long maxAgeSeconds = jwtService.getRefreshTokenExpirationMs() / 1000;
+        jdbc.update("DELETE FROM sesion_renovable WHERE expira_en <= now()");
+        jdbc.update("INSERT INTO sesion_renovable (id, usuario_id, expira_en) VALUES (?, ?, ?)",
+                UUID.fromString(jwtService.extractClaim(refreshToken, Claims::getId)),
+                usuario.getId(), OffsetDateTime.now().plusSeconds(maxAgeSeconds));
 
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
                 .httpOnly(true)
@@ -195,7 +254,7 @@ public class AuthService {
 
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
-        return new AuthResponse(accessToken, new UsuarioResponse(usuario));
+        return new AuthResponse(accessToken, datosPerfil(usuario));
     }
 
     private String extractRefreshTokenFromCookies(HttpServletRequest request) {

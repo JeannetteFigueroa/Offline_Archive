@@ -11,10 +11,6 @@ import Navbar from "./components/Navbar";
 import AdminPreviewBanner from "./components/AdminPreviewBanner";
 import AdminRoute from "./components/AdminRoute";
 
-import {
-  leerProductos,
-  guardarProductos
-} from "./data/tienda";
 import catalogoService from "./services/catalogoService";
 
 import { obtenerPrecioFinal } from "./utils/precios";
@@ -43,13 +39,14 @@ function AppContent() {
 
   // Catálogo general de productos.
   const [productosTienda, setProductosTienda] =
-    useState(() => leerProductos());
+    useState([]);
+  const [errorCatalogo, setErrorCatalogo] = useState("");
 
   // Sincronización inicial del catálogo desde el backend Spring Boot
   useEffect(() => {
     let cancelado = false;
     catalogoService.getProductos().then((productosBackend) => {
-      if (!cancelado && Array.isArray(productosBackend) && productosBackend.length > 0) {
+      if (!cancelado && Array.isArray(productosBackend)) {
         // Mapea la respuesta del backend a la estructura que esperan las vistas del frontend
         const productosNormalizados = productosBackend.map((p) => ({
           id: p.id,
@@ -68,7 +65,7 @@ function AppContent() {
         setProductosTienda(productosNormalizados);
       }
     }).catch(() => {
-      // Si el backend no está disponible, conserva datos locales
+      if (!cancelado) setErrorCatalogo("No se pudo cargar el catálogo. Intenta recargar la página.");
     });
 
     return () => { cancelado = true; };
@@ -246,6 +243,7 @@ function AppContent() {
         />
       )}
 
+      {!esPaginaAdmin && errorCatalogo && <p className="alert alert-danger" role="alert">{errorCatalogo}</p>}
       <Routes>
 
         <Route

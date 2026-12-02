@@ -43,7 +43,55 @@ class AuthServiceTest {
                 900000,
                 604800000
         );
-        authService = new AuthService(usuarioRepository, passwordEncoder, jwtService, false);
+        authService = new AuthService(usuarioRepository, passwordEncoder, jwtService, new org.springframework.jdbc.core.JdbcTemplate() {
+            @Override
+            public void query(String sql, org.springframework.jdbc.core.RowCallbackHandler handler, Object... args) {}
+
+            private final Map<Object, Object> sesiones = new HashMap<>();
+
+            @Override
+            public int update(String sql) {
+                if (sql.equals("DELETE FROM sesion_renovable WHERE expira_en <= now()")) return 0;
+                throw new AssertionError(sql);
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.startsWith("INSERT INTO sesion_renovable")) {
+                    sesiones.put(args[0], args[1]);
+                    return 1;
+                }
+                if (sql.startsWith("DELETE FROM sesion_renovable WHERE id")) {
+                    return sesiones.remove(args[0]) != null ? 1 : 0;
+                }
+                if (sql.equals("DELETE FROM sesion_renovable WHERE usuario_id = ?")) {
+                    sesiones.values().removeIf(id -> id.equals(args[0]));
+                    return 1;
+                }
+                return 0;
+            }
+        }, false);
+    }
+
+    @Test
+    void cambiarPasswordRevocaSesionesRenovables() {
+        Usuario usuario = new Usuario();
+        usuario.setCorreo("cliente@duoc.cl");
+        usuario.setNombre("Cliente");
+        usuario.setRol("CLIENTE");
+        usuario.setActivo(true);
+        usuario.setPasswordHash(passwordEncoder.encode("ClaveAnterior123"));
+        usuarioRepository.save(usuario);
+        MockHttpServletResponse ingreso = new MockHttpServletResponse();
+        authService.login(new LoginRequest(usuario.getCorreo(), "ClaveAnterior123"), ingreso);
+        String token = ingreso.getHeader("Set-Cookie").split(";", 2)[0].split("=", 2)[1];
+        var solicitud = new org.springframework.mock.web.MockHttpServletRequest();
+        solicitud.setCookies(new jakarta.servlet.http.Cookie("offline_archive_refresh_token", token));
+
+        authService.cambiarPassword(usuario.getCorreo(), new cl.offlinearchive.auth.dto.CambiarPasswordRequest("ClaveAnterior123", "ClaveNueva123"));
+
+        assertTrue(passwordEncoder.matches("ClaveNueva123", usuario.getPasswordHash()));
+        assertThrows(BadCredentialsException.class, () -> authService.refresh(solicitud, new MockHttpServletResponse()));
     }
 
     @Test
@@ -117,6 +165,44 @@ class AuthServiceTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThrows(BadRequestException.class, () -> authService.registro(request, response));
+    }
+
+    @Test
+    void rechazaRegistroSinAceptarTerminos() {
+        RegistroRequest request = new RegistroRequest();
+        request.setNombre("Carlos");
+        request.setApellidos("Perez");
+        request.setCorreo("carlos@duoc.cl");
+        request.setTelefono("912345678");
+        request.setPassword("Password123");
+
+        assertThrows(BadRequestException.class,
+                () -> authService.registro(request, new MockHttpServletResponse()));
+        assertEquals(0, usuarioRepository.count());
+    }
+
+    @Test
+    void logoutInvalidaElTokenDeRenovacion() {
+        Usuario usuario = new Usuario();
+        usuario.setCorreo("cliente@duoc.cl");
+        usuario.setNombre("Cliente");
+        usuario.setRol("CLIENTE");
+        usuario.setActivo(true);
+        usuario.setPasswordHash(passwordEncoder.encode("ClaveDePrueba123"));
+        usuarioRepository.save(usuario);
+
+        MockHttpServletResponse ingreso = new MockHttpServletResponse();
+        authService.login(new LoginRequest("cliente@duoc.cl", "ClaveDePrueba123"), ingreso);
+        String token = ingreso.getHeader("Set-Cookie").split(";", 2)[0].split("=", 2)[1];
+        var solicitud = new org.springframework.mock.web.MockHttpServletRequest();
+        solicitud.setCookies(new jakarta.servlet.http.Cookie("offline_archive_refresh_token", token));
+        MockHttpServletResponse salida = new MockHttpServletResponse();
+
+        authService.logout(solicitud, salida);
+
+        assertTrue(salida.getHeader("Set-Cookie").contains("Max-Age=0"));
+        assertThrows(BadCredentialsException.class,
+                () -> authService.refresh(solicitud, new MockHttpServletResponse()));
     }
 
     // Stub en memoria para pruebas ultrarrápidas y deterministas

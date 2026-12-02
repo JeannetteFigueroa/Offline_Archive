@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Link,
   useNavigate
@@ -7,12 +7,12 @@ import pedidoService from "../services/pedidoService";
 
 import {
   isAllowedEmail,
-  REGION_DATA,
   getAccount,
   getStoredSession
 } from "../utils/auth";
 
 import "../styles/checkout.css";
+import useUbicaciones from "../utils/useUbicaciones";
 import { obtenerPrecioFinal } from "../utils/precios";
 
 function Checkout({
@@ -22,6 +22,7 @@ function Checkout({
   descontarStockCompra
 }) {
   const navigate = useNavigate();
+  const { regiones: REGION_DATA, error: errorUbicaciones } = useUbicaciones();
 
   // Datos ingresados por el cliente.
   const [formulario, setFormulario] = useState(() => {
@@ -65,6 +66,7 @@ function Checkout({
 
   // Errores del formulario.
   const [errores, setErrores] = useState({});
+  const compraEnCurso = useRef(false);
   const [procesando, setProcesando] = useState(false);
   const [errorCompra, setErrorCompra] = useState("");
 
@@ -187,7 +189,7 @@ function Checkout({
 
   const finalizarCompra = async (event) => {
     event.preventDefault();
-    if (procesando || carrito.length === 0) return;
+    if (compraEnCurso.current || carrito.length === 0) return;
 
     const nuevosErrores = validarFormulario();
     setErrores(nuevosErrores);
@@ -195,6 +197,7 @@ function Checkout({
 
     if (Object.keys(nuevosErrores).length > 0) return;
 
+    compraEnCurso.current = true;
     setProcesando(true);
 
     try {
@@ -219,6 +222,7 @@ function Checkout({
       // Si falla la compra, conservamos los productos del carrito.
       setErrorCompra(error.message || "No se pudo registrar la compra.");
     } finally {
+      compraEnCurso.current = false;
       setProcesando(false);
     }
   };
@@ -363,6 +367,7 @@ function Checkout({
               </div>
 
               {/* REGIÓN */}
+              {errorUbicaciones && <p role="alert">{errorUbicaciones}</p>}
               <div className="checkout-field">
 
                 <label htmlFor="checkoutRegion">

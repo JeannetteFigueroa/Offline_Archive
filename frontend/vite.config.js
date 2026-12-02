@@ -10,7 +10,9 @@ export default defineConfig({
 
     coverage: {
       provider: 'v8',
+      include: ['src/**/*.{js,jsx}'],
       exclude: [
+        'src/tests/**',
         'src/styles/**',
         'src/**/*.css',
       ],

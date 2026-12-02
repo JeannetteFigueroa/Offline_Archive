@@ -32,29 +32,6 @@ export async function ensureDemoAdminAccount() {
   return cuenta;
 }
 
-export const REGION_DATA = {
-  "Arica y Parinacota": ["Arica", "Putre", "Camarones"],
-  "Tarapacá": ["Iquique", "Alto Hospicio", "Pozo Almonte"],
-  "Antofagasta": ["Antofagasta", "Calama", "Tocopilla"],
-  "Atacama": ["Copiapó", "Caldera", "Vallenar"],
-  "Coquimbo": ["La Serena", "Coquimbo", "Ovalle"],
-  "Valparaíso": ["Valparaíso", "Viña del Mar", "Quilpué"],
-  "Metropolitana de Santiago": ["Santiago", "Maipú", "Puente Alto"],
-  "O'Higgins": ["Rancagua", "Machalí", "San Fernando"],
-  "Maule": ["Talca", "Curicó", "Linares"],
-  "Ñuble": ["Chillán", "San Carlos", "Bulnes"],
-  "Biobío": ["Concepción", "Talcahuano", "Los Ángeles"],
-  "La Araucanía": ["Temuco", "Angol", "Villarrica"],
-  "Los Ríos": ["Valdivia", "La Unión", "Panguipulli"],
-  "Los Lagos": ["Puerto Montt", "Osorno", "Castro"],
-  "Aysén": ["Coyhaique", "Aysén", "Chile Chico"],
-  "Magallanes y de la Antártica Chilena": [
-    "Punta Arenas",
-    "Puerto Natales",
-    "Porvenir",
-  ],
-};
-
 export function isAllowedEmail(email) {
   const normalizedEmail = email.trim().toLowerCase();
 

@@ -2,10 +2,10 @@
  * AdminPedidos.jsx
  *
  * Pestaña de Confirmación y preparación de pedidos del panel de administración.
- * Permite visualizar el listado completo de pedidos (reales de PostgreSQL y demo),
+ * Permite visualizar el listado completo de pedidos,
  * datos del cliente, total de la orden y cambiar su estado:
  *   - CONFIRMADO (Aceptar)
- *   - PREPARADO / EN_PREPARACION
+ *   - PREPARADO
  *   - CANCELADO
  */
 
@@ -81,6 +81,7 @@ function AdminPedidos({ ordenes, cambiarEstado }) {
                       <div className="d-flex flex-wrap gap-1">
                         <button
                           className="btn btn-sm btn-outline-primary"
+                          disabled={!['PENDIENTE', 'PAGADA'].includes(estado)}
                           onClick={() => cambiarEstado(idAccion, "CONFIRMADO")}
                         >
                           Aceptar
@@ -88,6 +89,7 @@ function AdminPedidos({ ordenes, cambiarEstado }) {
 
                         <button
                           className="btn btn-sm btn-outline-success"
+                          disabled={estado !== 'CONFIRMADO'}
                           onClick={() => cambiarEstado(idAccion, "PREPARADO")}
                         >
                           Preparado
@@ -95,6 +97,7 @@ function AdminPedidos({ ordenes, cambiarEstado }) {
 
                         <button
                           className="btn btn-sm btn-outline-danger"
+                          disabled={!['PENDIENTE', 'PAGADA', 'CONFIRMADO', 'PREPARADO'].includes(estado)}
                           onClick={() => cambiarEstado(idAccion, "CANCELADO")}
                         >
                           Rechazar

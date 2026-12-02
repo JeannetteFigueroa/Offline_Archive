@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 
 @Service
@@ -22,7 +23,7 @@ public class JwtService {
     private final long refreshTokenExpirationMs;
 
     public JwtService(
-            @Value("${app.jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secret,
+            @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.access-token-expiration-ms:900000}") long accessTokenExpirationMs,
             @Value("${app.jwt.refresh-token-expiration-ms:604800000}") long refreshTokenExpirationMs) {
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
@@ -53,6 +54,7 @@ public class JwtService {
 
         return Jwts.builder()
                 .claims(extraClaims)
+                .id(UUID.randomUUID().toString())
                 .subject(subject)
                 .issuedAt(now)
                 .expiration(expiryDate)
@@ -93,7 +95,7 @@ public class JwtService {
             Claims claims = extractAllClaims(token);
             if (claims == null) return false;
             String type = claims.get("type", String.class);
-            return "REFRESH".equals(type) && !isTokenExpired(token);
+            return "REFRESH".equals(type) && claims.getId() != null && !isTokenExpired(token);
         } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
