@@ -7,12 +7,12 @@ import pedidoService from "../services/pedidoService";
 
 import {
   isAllowedEmail,
-  REGION_DATA,
   getAccount,
   getStoredSession
 } from "../utils/auth";
 
 import "../styles/checkout.css";
+import useUbicaciones from "../utils/useUbicaciones";
 import { obtenerPrecioFinal } from "../utils/precios";
 
 function Checkout({
@@ -22,6 +22,7 @@ function Checkout({
   descontarStockCompra
 }) {
   const navigate = useNavigate();
+  const { regiones: REGION_DATA, error: errorUbicaciones } = useUbicaciones();
 
   // Datos ingresados por el cliente.
   const [formulario, setFormulario] = useState(() => {
@@ -366,6 +367,7 @@ function Checkout({
               </div>
 
               {/* REGIÓN */}
+              {errorUbicaciones && <p role="alert">{errorUbicaciones}</p>}
               <div className="checkout-field">
 
                 <label htmlFor="checkoutRegion">

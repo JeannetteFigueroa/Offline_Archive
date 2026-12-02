@@ -18,6 +18,10 @@ import { vi } from "vitest";
 import Checkout from "../pages/Checkout.jsx";
 import pedidoService from "../services/pedidoService";
 
+vi.mock("../utils/useUbicaciones", () => ({
+  default: () => ({ regiones: { "Metropolitana de Santiago": ["Santiago"] }, error: "" })
+}));
+
 // Simula el servicio de pedidos del backend.
 vi.mock("../services/pedidoService", () => ({
   default: {

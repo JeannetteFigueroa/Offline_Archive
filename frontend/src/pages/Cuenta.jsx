@@ -11,7 +11,6 @@ import { useNavigate } from "react-router-dom";
 
 import {
   getStoredSession,
-  getAccount,
   formatBirthDate
 } from "../utils/auth";
 
@@ -24,10 +23,10 @@ import "../styles/account.css";
 function Cuenta() {
   const navigate = useNavigate();
   const session = getStoredSession();
-  const cuentaLocal = getAccount();
   const [errorPerfil, setErrorPerfil] = useState("");
   const [perfil, setPerfil] = useState(null);
-  const account = perfil || cuentaLocal;
+  const account = perfil;
+  const [validando, setValidando] = useState(true);
 
   // Estados para el historial de compras.
   const [ordenesUsuario, setOrdenesUsuario] = useState([]);
@@ -36,7 +35,7 @@ function Cuenta() {
 
   // Comprueba que exista una sesión válida.
   const isAuthorized = Boolean(
-    session && account && session.email === account.email
+    session && session.role === "customer"
   );
 
   // Verifica el acceso a la cuenta.
@@ -72,6 +71,10 @@ function Cuenta() {
 
     let cancelado = false;
     authService.getPerfil().then((datos) => {
+      if (datos.rol !== "CLIENTE" || datos.correo?.toLowerCase() !== session.email?.toLowerCase()) {
+        if (!cancelado) navigate("/login");
+        return;
+      }
       if (!cancelado) setPerfil({
         name: datos.nombre,
         email: datos.correo,
@@ -80,17 +83,19 @@ function Cuenta() {
         commune: datos.comuna,
         address: datos.direccion
       });
+      cargarPedidos();
     }).catch(() => {
-      if (!cancelado) setErrorPerfil("No se pudo actualizar la información del perfil.");
-    });
-    cargarPedidos();
+      if (!cancelado) setErrorPerfil("No se pudo validar la sesión. Inténtalo nuevamente.");
+    }).finally(() => { if (!cancelado) setValidando(false); });
     return () => { cancelado = true; };
-  }, [isAuthorized, session?.email, session?.role]);
+  }, [isAuthorized, session?.email, session?.role, navigate]);
 
   // Evita mostrar la cuenta a usuarios no autorizados.
   if (!isAuthorized || session?.role === "admin") {
     return null;
   }
+  if (validando) return <p>Validando sesión...</p>;
+  if (!account) return <p role="alert">{errorPerfil || "No se pudo validar la sesión."}</p>;
 
   // Cierre de sesión.
   const handleLogout = async () => {

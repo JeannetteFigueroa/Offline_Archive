@@ -3,8 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import authService from "../services/authService";
 
 import {
-  isAllowedEmail,
-  REGION_DATA
+  isAllowedEmail
 } from "../utils/auth";
 
 import AuthVisual from "../components/AuthVisual";
@@ -14,9 +13,11 @@ import SecondaryButton from "../components/SecondaryButton";
 import AccountFooter from "../components/AccountFooter";
 
 import "../styles/auth.css";
+import useUbicaciones from "../utils/useUbicaciones";
 
 function Registro() {
   const navigate = useNavigate();
+  const { regiones: REGION_DATA, error: errorUbicaciones } = useUbicaciones();
 
   const [formData, setFormData] = useState({
     name: "",
@@ -621,6 +622,7 @@ function Registro() {
 
                 </select>
 
+                {errorUbicaciones && <small role="alert">{errorUbicaciones}</small>}
                 <small
                   id="regionError"
                   className="field-error"
