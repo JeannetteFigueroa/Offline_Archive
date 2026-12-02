@@ -210,6 +210,7 @@ public class AuthService {
 
         usuario.setPasswordHash(passwordEncoder.encode(request.getNuevaPassword()));
         usuarioRepository.save(usuario);
+        jdbc.update("DELETE FROM sesion_renovable WHERE usuario_id = ?", usuario.getId());
     }
 
     private UsuarioResponse datosPerfil(Usuario usuario) {
