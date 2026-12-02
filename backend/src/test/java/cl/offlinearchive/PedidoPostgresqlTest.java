@@ -9,8 +9,13 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "RUN_POSTGRES_TESTS", matches = "true")
 @Transactional
@@ -49,6 +54,103 @@ class PedidoPostgresqlTest {
     @Autowired MockMvc mvc;
     @Autowired JwtService jwt;
     @Autowired ObjectMapper json;
+    @Autowired TestRestTemplate http;
+    @Value("${app.jwt.secret}") String secreto;
+
+    @Test
+    void permisosAdministrativosEnServidorHttp() {
+        String correo = "qa-permisos-" + UUID.randomUUID() + "@duoc.cl";
+        String registro = """
+                {"nombre":"QA","apellidos":"Permisos","correo":"%s","telefono":"912345678",
+                 "password":"ClaveDeIntegracion123","terminosAceptados":true}
+                """.formatted(correo);
+        HttpHeaders jsonHeaders = new HttpHeaders();
+        jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+        var respuesta = http.postForEntity("/v1/auth/registro", new HttpEntity<>(registro, jsonHeaders),
+                com.fasterxml.jackson.databind.JsonNode.class);
+        assertEquals(201, respuesta.getStatusCode().value());
+        String cliente = respuesta.getBody().path("accessToken").asText();
+        Long adminId = jdbc.queryForObject("SELECT id FROM usuario WHERE lower(correo) = 'admin@gmail.com'", Long.class);
+        String admin = jwt.generateAccessToken("admin@gmail.com", adminId, "ADMIN", "Admin");
+        String vencido = new JwtService(secreto, -60000, 60000).generateAccessToken(correo, 1L, "CLIENTE", "QA");
+        assertEquals(401, http.getForEntity("/v1/pedidos/admin", String.class).getStatusCode().value());
+        for (String token : List.of("invalido", vencido, cliente, admin)) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(token);
+            int esperado = token.equals(cliente) ? 403 : token.equals(admin) ? 200 : 401;
+            assertEquals(esperado, http.exchange("/v1/pedidos/admin", HttpMethod.GET,
+                    new HttpEntity<>(headers), String.class).getStatusCode().value());
+        }
+
+        HttpHeaders adminHeaders = new HttpHeaders();
+        adminHeaders.setBearerAuth(admin);
+        adminHeaders.setContentType(MediaType.APPLICATION_JSON);
+        String producto = """
+                {"codigo":"QA_%s","categoriaSlug":"tops","nombre":"Producto QA",
+                 "precio":10000,"stock":5,"visible":true}
+                """.formatted(UUID.randomUUID().toString().substring(0, 8));
+        var creado = http.postForEntity("/v1/productos", new HttpEntity<>(producto, adminHeaders),
+                com.fasterxml.jackson.databind.JsonNode.class);
+        assertEquals(201, creado.getStatusCode().value());
+        Long productoId = creado.getBody().path("id").asLong();
+        String pedido = """
+                {"clienteNombre":"Cliente QA","clienteCorreo":"%s","clienteTelefono":"912345678",
+                 "regionNombre":"Metropolitana de Santiago","comunaNombre":"Santiago",
+                 "direccionEntrega":"Direccion QA","tipoEntregaCodigo":"DOMICILIO",
+                 "metodoPagoCodigo":"DEBITO","items":[{"productoId":%d,"cantidad":1}]}
+                """.formatted(correo, productoId);
+        var invitado = http.postForEntity("/v1/pedidos", new HttpEntity<>(pedido, jsonHeaders),
+                com.fasterxml.jackson.databind.JsonNode.class);
+        assertEquals(201, invitado.getStatusCode().value());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pedido WHERE id = ? AND usuario_id IS NULL",
+                Integer.class, invitado.getBody().path("id").asLong()));
+        for (String token : List.of("invalido", vencido)) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(token);
+            assertEquals(401, http.postForEntity("/v1/pedidos", new HttpEntity<>(pedido, headers),
+                    String.class).getStatusCode().value());
+        }
+    }
+
+    @Test
+    void checkoutInvitadoYCredencialesInvalidas() throws Exception {
+        Long producto = crearProducto();
+        String correo = "cliente-" + UUID.randomUUID() + "@duoc.cl";
+        String registro = """
+                {"nombre":"Cliente","apellidos":"Prueba","correo":"%s","telefono":"912345678",
+                 "password":"ClaveDeIntegracion123","terminosAceptados":true}
+                """.formatted(correo);
+        String usuario = mvc.perform(post("/api/v1/auth/registro").contextPath("/api")
+                        .contentType(MediaType.APPLICATION_JSON).content(registro))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String token = json.readTree(usuario).path("accessToken").asText();
+        String solicitud = json.writeValueAsString(solicitudCompra(producto, correo));
+        String expirado = new JwtService(secreto, -60000, 60000)
+                .generateAccessToken(correo, 1L, "CLIENTE", "Cliente");
+
+        for (String credencial : List.of("Bearer invalido", "Bearer " + expirado, "Basic invalido")) {
+            mvc.perform(post("/api/v1/pedidos").contextPath("/api")
+                            .header("Authorization", credencial)
+                            .contentType(MediaType.APPLICATION_JSON).content(solicitud))
+                    .andExpect(status().isUnauthorized());
+        }
+        String invitado = mvc.perform(post("/api/v1/pedidos").contextPath("/api")
+                        .contentType(MediaType.APPLICATION_JSON).content(solicitud))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Long idInvitado = json.readTree(invitado).path("id").asLong();
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM pedido WHERE id = ? AND usuario_id IS NULL",
+                Integer.class, idInvitado));
+        mvc.perform(get("/api/v1/pedidos/" + json.readTree(invitado).path("numeroPedido").asText())
+                        .contextPath("/api").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+        String autenticado = mvc.perform(post("/api/v1/pedidos").contextPath("/api")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(solicitud))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertEquals(correo, jdbc.queryForObject("SELECT u.correo FROM pedido p JOIN usuario u ON u.id = p.usuario_id WHERE p.id = ?",
+                String.class, json.readTree(autenticado).path("id").asLong()));
+    }
 
     @Test
     void validaPerfilYPermisosAdministrativos() throws Exception {

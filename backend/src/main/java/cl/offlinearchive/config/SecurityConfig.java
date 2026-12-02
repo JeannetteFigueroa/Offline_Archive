@@ -44,8 +44,9 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
-                .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, failure) ->
-                        response.sendError(401)))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, failure) -> response.setStatus(401))
+                        .accessDeniedHandler((request, response, failure) -> response.setStatus(403)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // 1. Documentación Swagger / OpenAPI

@@ -30,7 +30,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean esCheckout(HttpServletRequest request) {
-        return "POST".equals(request.getMethod()) && "/v1/pedidos".equals(request.getServletPath());
+        return "POST".equals(request.getMethod())
+                && (request.getContextPath() + "/v1/pedidos").equals(request.getRequestURI());
     }
 
     @Override
@@ -42,7 +43,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         final String authHeader = request.getHeader("Authorization");
 
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        if (authHeader == null) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+        if (!authHeader.startsWith("Bearer ")) {
+            if (esCheckout(request)) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
             filterChain.doFilter(request, response);
             return;
         }
